@@ -32,3 +32,25 @@ fi
 
 # Never replace files made by hand; only fill in what is missing.
 SU_NO_REPLACE=1 ./setup.sh --skip-cli --skip-apps --quiet
+
+# Skill files deleted from the repo since the last update: delete them here
+# too. setup.sh only copies, so without this they would stay forever. Only
+# those exact paths go; files a skill made locally (like .env) stay.
+# `su-sync push` pulls before it calls this script, so it passes the old
+# commit in SU_FROM.
+from="${SU_FROM:-$before}"
+if [ "$from" != "$after" ] && git cat-file -e "$from^{commit}" 2>/dev/null; then
+  git diff --name-only --diff-filter=D "$from" "$after" -- agents/skills |
+    while IFS= read -r f; do
+      rel="${f#agents/skills/}"
+      name="${rel%%/*}"
+      rm -f "$HOME/.agents/skills/$rel"
+      [ -d "$HOME/.agents/skills/$name" ] &&
+        find "$HOME/.agents/skills/$name" -depth -type d -empty -delete
+      # Drop the ~/.claude link once its skill folder is gone.
+      if [ -L "$HOME/.claude/skills/$name" ] && [ ! -e "$HOME/.claude/skills/$name" ]; then
+        rm "$HOME/.claude/skills/$name"
+      fi
+      echo "removed $rel"
+    done
+fi

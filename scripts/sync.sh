@@ -96,7 +96,8 @@ cmd_push() {
 
   info "Updating other machines"
   # Pull first: a machine with an old checkout has no scripts/update.sh yet.
-  on_all "git pull --quiet --rebase --autostash && ./scripts/update.sh"
+  # Pass the old commit so update.sh can delete skill files removed since then.
+  on_all 'from=$(git rev-parse HEAD) && git pull --quiet --rebase --autostash && SU_FROM=$from ./scripts/update.sh'
 }
 
 cmd_pull() {

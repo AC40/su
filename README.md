@@ -48,5 +48,6 @@ scripts/pull-skills.sh  copy ~/.agents/skills on this machine back into the repo
 
 ## Notes
 
+- A skill file or skill deleted from `agents/skills` is also deleted on each machine at its next update. Other files in `~/.agents/skills` are left alone.
 - Skill secrets (`.env` files, e.g. for `r2-images`) are gitignored. Recreate them by hand on a new machine.
 - After setup: `gh auth login`, then `sudo tailscale up` on Linux or open the Tailscale app on macOS.
