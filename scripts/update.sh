@@ -40,7 +40,7 @@ SU_NO_REPLACE=1 ./setup.sh --skip-cli --skip-apps --quiet
 # commit in SU_FROM.
 from="${SU_FROM:-$before}"
 if [ "$from" != "$after" ] && git cat-file -e "$from^{commit}" 2>/dev/null; then
-  git diff --name-only --diff-filter=D "$from" "$after" -- agents/skills |
+  git diff --name-only --no-renames --diff-filter=D "$from" "$after" -- agents/skills |
     while IFS= read -r f; do
       rel="${f#agents/skills/}"
       name="${rel%%/*}"
