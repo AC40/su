@@ -36,6 +36,10 @@ if [ ! -f /home/.burst/ssh/ssh_host_ed25519_key ]; then
   ssh-keygen -q -t ed25519 -N '' -C burst -f /home/.burst/ssh/ssh_host_ed25519_key
   log "made a host key"
 fi
+# Tailscale SSH presents /etc/ssh/ssh_host_ed25519_key, which is new on each
+# server. Give it the volume's key, so both ways in show the same pinned key.
+install -m 600 /home/.burst/ssh/ssh_host_ed25519_key /etc/ssh/ssh_host_ed25519_key
+install -m 644 /home/.burst/ssh/ssh_host_ed25519_key.pub /etc/ssh/ssh_host_ed25519_key.pub
 
 home="/home/$user"
 if [ ! -d "$home" ]; then

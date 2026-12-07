@@ -18,7 +18,7 @@ step "1/5 Tailscale"
 if tailscale status >/dev/null 2>&1; then
   ok "already in the tailnet as $(tailscale status --json | jq -r '.Self.DNSName' | sed 's/\.$//')"
 else
-  sudo tailscale up --hostname="$(cat /etc/burst/name 2>/dev/null || echo burst)" --operator="$USER"
+  sudo tailscale up --hostname="$(cat /etc/burst/name 2>/dev/null || echo burst)" --operator="$USER" --ssh
   echo "Then open https://login.tailscale.com/admin/machines, find this machine,"
   echo "and choose \"Disable key expiry\". Without that the login ends after 180 days."
   pause
@@ -90,15 +90,22 @@ else
   if ! gh auth status >/dev/null 2>&1; then
     gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --scopes admin:public_key --web && github_account
   else
+    # Accounts that were logged in by hand have no key yet. The test is a real
+    # login at GitHub with the key, so a half-finished run is picked up again.
+    active="$(gh api user -q .login 2>/dev/null || true)"
     for login in $(gh auth status 2>&1 | awk '/Logged in to github.com account/ {print $7}'); do
-      if [ -f "$HOME/.ssh/id_ed25519_github_$login" ]; then
+      key="$HOME/.ssh/id_ed25519_github_$login"
+      if [ -f "$key" ] && ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -i "$key" -T git@github.com 2>&1 | grep -q "Hi $login"; then
         ok "$login is set up"
       else
-        echo "$login is logged in, but has no SSH key on this server yet."
+        echo
+        echo "$login is logged in, but GitHub does not know a key of this server for it yet."
+        echo "Be logged in as $login in the browser for the next step."
         gh auth switch -h github.com -u "$login" >/dev/null 2>&1
         github_account
       fi
     done
+    [ -n "$active" ] && gh auth switch -h github.com -u "$active" >/dev/null 2>&1
   fi
   while :; do
     printf '%s' "Log in one more GitHub account, for example a work account? Be logged in to that account in the browser first. [y/N] "
