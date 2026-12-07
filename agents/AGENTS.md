@@ -6,8 +6,8 @@ I'm Aaron Richter.
 
 All my machines are on one tailnet (MagicDNS: `<host>.tail22639f.ts.net`):
 
-- `acc`, `acp`: Macs
-- `acs-ubuntubook`, `al`, `bp`, `hubuntulab`: Linux machines
+- `acc`: My Main Machine (MacBook)
+- `al`, `bp`, `hub`: Linux machines
 - `burst`: a rented Linux server that is online only at times (`burst status` on a Mac shows it)
 - `iphone-12-mini`: phone
 
