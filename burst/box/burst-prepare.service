@@ -1,0 +1,11 @@
+[Unit]
+Description=burst: mount the volume as /home
+Before=tailscaled.service containerd.service docker.service ssh.service user@1000.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/lib/burst/burst-prepare
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Runs every few minutes on a burst server. When nothing happened for
+# BURST_IDLE_MIN minutes, it deletes the server, so that a forgotten server
+# does not keep billing.
+#
+#   burst-watchdog           # the timer calls this
+#   burst-watchdog --why     # print what counts as activity right now
+set -euo pipefail
+
+user="$(cat /etc/burst/user)"
+home="/home/$user"
+idle_min=30
+grace_min=15
+[ -f /home/.burst/config ] && . /home/.burst/config
+idle_min="${BURST_IDLE_MIN:-$idle_min}"
+
+now="$(date +%s)"
+booted="$(cat /run/burst/booted 2>/dev/null || echo "$now")"
+reasons=""
+add() { reasons="$reasons${reasons:+, }$1"; }
+
+# 1. Fresh boot.
+[ $((now - booted)) -lt $((grace_min * 60)) ] && add "booted $(((now - booted) / 60)) min ago"
+# 2. `burst keep 3h` wrote a time into this file.
+keep="$(cat /home/.burst/keep-until 2>/dev/null || echo 0)"
+[ "${keep:-0}" -gt "$now" ] 2>/dev/null && add "keep until $(date -d "@$keep" +%H:%M)"
+# 3. Somebody is logged in over SSH.
+[ -n "$(who 2>/dev/null)" ] && add "ssh session"
+# 4. An agent wrote to its transcript in the last 5 minutes.
+for d in "$home/.claude/projects" "$home/.codex/sessions" "$home/.local/share/opencode"; do
+  [ -d "$d" ] || continue
+  if [ -n "$(find "$d" -type f -mmin -5 -print -quit 2>/dev/null)" ]; then add "agent wrote in ${d#"$home"/}"; fi
+done
+# 5. The machine is working (tests, builds, renders).
+load="$(cut -d' ' -f1 /proc/loadavg)"
+awk -v l="$load" 'BEGIN { exit !(l > 0.7) }' && add "load $load"
+
+if [ "${1:-}" = "--why" ]; then
+  last="$(cat /run/burst/last-active 2>/dev/null || echo "$now")"
+  if [ -n "$reasons" ]; then
+    echo "active: $reasons"
+  else
+    echo "idle for $(((now - last) / 60)) of $idle_min min"
+  fi
+  exit 0
+fi
+
+if [ -n "$reasons" ]; then
+  echo "$now" >/run/burst/last-active
+  exit 0
+fi
+
+last="$(cat /run/burst/last-active 2>/dev/null || echo "$now")"
+idle=$(((now - last) / 60))
+if [ "$idle" -ge "$idle_min" ]; then
+  echo "burst-watchdog: idle for $idle min, deleting this server"
+  exec /usr/local/lib/burst/burst-poweroff --reason "idle $idle min"
+fi
+echo "burst-watchdog: idle for $idle of $idle_min min"

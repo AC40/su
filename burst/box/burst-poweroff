@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Stop everything that writes to the volume, unmount it, and delete this
+# server through the Hetzner API. The volume and the snapshot stay.
+#
+#   burst-poweroff --reason "idle 30 min"   # the watchdog
+#   burst-poweroff --stop-only              # `burst down` deletes the server itself
+set -uo pipefail
+
+user="$(cat /etc/burst/user)"
+reason="manual" stop_only=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --reason) reason="$2"; shift 2 ;;
+    --stop-only) stop_only=1; shift ;;
+    *) shift ;;
+  esac
+done
+
+now="$(date +%s)"
+booted="$(cat /run/burst/booted 2>/dev/null || echo "$now")"
+type="$(cat /run/burst/type 2>/dev/null || echo unknown)"
+price="$(cat /run/burst/price 2>/dev/null || echo 0)"
+# Hetzner charges each started hour in full.
+hours=$((((now - booted) + 3599) / 3600))
+cost="$(awk -v h="$hours" -v p="$price" 'BEGIN { printf "%.2f", h * p }')"
+token="$(cat /home/.burst/hcloud-token 2>/dev/null || true)"
+
+if mountpoint -q /home; then
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$(date -d "@$booted" +%Y-%m-%dT%H:%M)" "$(date +%Y-%m-%dT%H:%M)" "$type" "$hours" "$cost" "$reason" \
+    >>/home/.burst/log/sessions.tsv
+fi
+
+# A push to the phone, when notify-me is set up for the user on this server.
+if [ -x "/home/$user/.local/bin/notify-me" ]; then
+  timeout 20 sudo -u "$user" -H "/home/$user/.local/bin/notify-me" \
+    -t "burst is off" "Reason: $reason. Ran $hours h on $type, about € $cost." >/dev/null 2>&1 || true
+fi
+
+echo "burst-poweroff: stopping services ($reason)"
+loginctl terminate-user "$user" 2>/dev/null || true
+systemctl stop docker.socket docker.service containerd.service 2>/dev/null || true
+systemctl stop tailscaled.service 2>/dev/null || true
+sleep 2
+pkill -KILL -u "$user" 2>/dev/null || true
+sync
+umount /var/lib/docker /var/lib/containerd /var/lib/tailscale 2>/dev/null || true
+umount /home 2>/dev/null || { sleep 3; umount /home 2>/dev/null; } || umount -l /home 2>/dev/null || true
+sync
+
+[ "$stop_only" = 1 ] && { echo "burst-poweroff: stopped, volume unmounted"; exit 0; }
+
+if [ -z "$token" ]; then
+  echo "burst-poweroff: no API token on the volume, so the server stays and keeps billing. Run \`burst down\`."
+  exit 1
+fi
+id="$(curl -fsS -m 10 http://169.254.169.254/hetzner/v1/metadata/instance-id)"
+curl -fsS -m 30 -X DELETE -H "Authorization: Bearer $token" "https://api.hetzner.cloud/v1/servers/$id" >/dev/null &&
+  echo "burst-poweroff: asked Hetzner to delete server $id"

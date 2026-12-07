@@ -1,0 +1,8 @@
+[Unit]
+Description=burst: delete this server when it is idle
+After=burst-prepare.service
+Requires=burst-prepare.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/burst/burst-watchdog

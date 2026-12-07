@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Runs at each boot of a burst server, before Tailscale, Docker, SSH and the
+# user's services. Mounts the volume as /home and makes sure that the folders
+# those services expect are there. Safe to run again.
+set -euo pipefail
+
+user="$(cat /etc/burst/user)"
+log() { echo "burst-prepare: $*"; }
+
+if ! mountpoint -q /home; then
+  dev=""
+  for _ in $(seq 1 30); do
+    dev="$(ls /dev/disk/by-id/scsi-0HC_Volume_* 2>/dev/null | head -n1 || true)"
+    [ -n "$dev" ] && break
+    sleep 1
+  done
+  if [ -z "$dev" ]; then
+    log "no volume attached. Tailscale, Docker and the user services stay off."
+    exit 1
+  fi
+  # Never format here. `burst up` creates the volume with a file system.
+  mount -o discard,defaults "$dev" /home
+  log "mounted $dev at /home"
+fi
+
+install -d -m 755 /home/.burst
+install -d -m 700 /home/.burst/tailscale /home/.burst/docker /home/.burst/containerd /home/.burst/ssh
+install -d -m 755 /home/.burst/log /run/burst
+
+# Tailscale and Docker write to the volume through these mounts.
+for d in tailscale docker containerd; do
+  mountpoint -q "/var/lib/$d" || mount --bind "/home/.burst/$d" "/var/lib/$d"
+done
+
+if [ ! -f /home/.burst/ssh/ssh_host_ed25519_key ]; then
+  ssh-keygen -q -t ed25519 -N '' -C burst -f /home/.burst/ssh/ssh_host_ed25519_key
+  log "made a host key"
+fi
+
+home="/home/$user"
+if [ ! -d "$home" ]; then
+  cp -a /etc/skel "$home"
+  chown -R "$user:$user" "$home"
+  log "made $home"
+fi
+# The keys that Hetzner gave to root also open the user account.
+if [ ! -s "$home/.ssh/authorized_keys" ] && [ -s /root/.ssh/authorized_keys ]; then
+  install -d -m 700 -o "$user" -g "$user" "$home/.ssh"
+  install -m 600 -o "$user" -g "$user" /root/.ssh/authorized_keys "$home/.ssh/authorized_keys"
+fi
+
+date +%s >/run/burst/booted
+date +%s >/run/burst/last-active
