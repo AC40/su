@@ -14,6 +14,7 @@ Works on macOS and Debian/Ubuntu. Re-running is safe: anything it replaces gets 
 | apps | macOS only: the casks in `lib/mac-apps.sh`; apps already in `/Applications` are skipped | `--skip-apps` |
 | dotfiles | symlinks `config/zsh/zshrc`, `config/bash/bashrc`, `config/shell/common.sh` and `config/nvim` into `$HOME` | `--skip-dotfiles` |
 | agents | copies `agents/skills/*` to `~/.agents/skills`, symlinks each into `~/.claude/skills`, and links `agents/AGENTS.md` to `~/.agents/AGENTS.md` and `~/.claude/CLAUDE.md` | `--skip-agents` |
+| impeccable | installs the [Impeccable](https://impeccable.style) design skill and its design-check hooks for Claude Code and Codex, at the user level, with `npx impeccable install`. Needs Node.js. Skipped when the version in `lib/impeccable.sh` is already installed | `--skip-impeccable` |
 
 ## Layout
 
@@ -49,5 +50,7 @@ scripts/pull-skills.sh  copy ~/.agents/skills on this machine back into the repo
 ## Notes
 
 - A skill file or skill deleted from `agents/skills` is also deleted on each machine at its next update. Other files in `~/.agents/skills` are left alone.
+- Impeccable is not in `agents/skills`. Its installer writes a different build to `~/.claude/skills/impeccable` and `~/.agents/skills/impeccable`, and its hooks use paths on that machine, so every machine runs the installer itself. `su-sync push` does not copy it into the repo. To update it everywhere, change `IMPECCABLE_VERSION` in `lib/impeccable.sh` and run `su-sync push --all`.
+- Impeccable's Codex hooks only run after you trust them once in Codex: Settings, then Hooks.
 - Skill secrets (`.env` files, e.g. for `r2-images`) are gitignored. Recreate them by hand on a new machine.
 - After setup: `gh auth login`, then `sudo tailscale up` on Linux or open the Tailscale app on macOS.
