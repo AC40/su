@@ -327,6 +327,7 @@ command -v pnpm >/dev/null || npm install -g --silent pnpm
 echo "claude: $(claude --version 2>/dev/null || echo missing)"
 echo "codex:  $(codex --version 2>/dev/null || echo missing)"
 echo "t3:     $(t3 --version 2>/dev/null || echo missing)"
+echo "rex:    $(rex version 2>/dev/null | head -n1 || echo missing)"
 EOF
   ok "Tools are on the volume. Next: burst login"
 }

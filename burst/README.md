@@ -8,8 +8,8 @@ burst has three parts:
 
 | Part | What it holds | Lifetime |
 | --- | --- | --- |
-| Image | A snapshot (a saved disk image) with Ubuntu, Docker, Tailscale and the burst scripts. No secrets. | Rebuilt with `burst bake`, about once a month |
-| Volume | A network disk that is mounted as `/home`. It holds the logins for Claude, Codex, GitHub and T3, the Tailscale identity, the repos, and the Docker images. | Permanent |
+| Image | A snapshot (a saved disk image) with Ubuntu, Docker, Tailscale, Rex and the burst scripts. No secrets. | Rebuilt with `burst bake`, about once a month |
+| Volume | A network disk that is mounted as `/home`. It holds the logins for Claude, Codex, GitHub and T3, the Tailscale identity, the repos, the Docker images, and the saved Rex sessions. | Permanent |
 | Server | Nothing of its own. | Hours. Deleted after each session. |
 
 The logins for Claude and Codex renew themselves. A login that is stored in the image goes stale after the first renewal. A login on the volume does not, because the renewed login is saved there.
@@ -59,6 +59,14 @@ Only `/home` is the volume. The rest of the disk belongs to the server and is de
 
 `gh` and T3 Code use the active account for pull requests. `gh auth switch` changes it.
 
+## Rex
+
+The Rex server starts at each boot. The Rex apps on the Mac and on the phone reach it at `http://burst.<tailnet>.ts.net:7297`. The address stays the same, so you add it once.
+
+Rex saves its sessions on the volume. After `burst up`, the sessions, tabs and panes of the last server are back. The programs in them were stopped with the server. Rex starts a shell in the same folder, and it resumes Claude Code when its resume rules allow that.
+
+An open Rex window does not keep the server up. The Rex app stays connected for as long as the Mac is awake, so a connection says nothing about use. An agent or a build in a Rex terminal counts, as it does anywhere on the server. If you only type in a shell for a long time, run `burst keep 3`.
+
 ## First setup
 
 Do these steps once. They are not needed at each boot.
@@ -69,9 +77,11 @@ Do these steps once. They are not needed at each boot.
 4. Run `burst bake`. It builds the image in about 10 minutes.
 5. Run `burst up`. It creates the volume at the first run.
 6. Run `burst init`. It installs the user tools on the volume: this repo, Node, T3 Code, Claude Code and Codex.
-7. Run `burst login` in a terminal. It walks you through Tailscale, GitHub, Claude Code, Codex and T3 Code.
+7. Run `burst login` in a terminal. It walks you through Tailscale, GitHub, Claude Code, Codex, T3 Code and Rex.
 8. In the Tailscale admin page, select the machine and select "Disable key expiry". If you skip this step, the Tailscale login ends after 180 days.
 9. At the last step of `burst login`, answer `y` to pair the T3 Code app. Open the printed link on the Mac. The app then shows burst as an environment, next to the other machines.
+
+10. Add the Rex address that `burst login` prints in the Rex app on the Mac and on the phone ("Add Remote Host").
 
 A pairing and a link are different. A pairing connects the app to the server. A link lets agents on another machine start work on the server, and it ends after 30 days. `burst login` offers both.
 
@@ -98,7 +108,7 @@ Defaults are at the top of `scripts/burst.sh`. To change one, put it into `~/.co
 ```
 scripts/burst.sh          the burst command
 burst/bake.sh             builds the image; runs on a fresh server
-burst/system-tools.sh     gh, nvim and spf for the image (setup.sh puts them outside /home)
+burst/system-tools.sh     gh, nvim, spf and rex for the image (setup.sh puts them outside /home)
 burst/packages            extra apt packages for the image, written by `burst apt`
 burst/box/burst-prepare   at each boot: mounts the volume as /home
 burst/box/burst-watchdog  deletes the server when it is idle
@@ -111,5 +121,6 @@ burst/box/burst-login     the one-time logins
 ## When something goes wrong
 
 - If `burst up` reports that the volume did not mount, run `burst ssh` and then `journalctl -u burst-prepare`. Tailscale, Docker and the user services stay off without the volume, so nothing writes to the server disk by mistake.
+- If the Rex app cannot connect, run `burst ssh` and then `systemctl --user status rex` and `journalctl --user -u rex`. The Rex server waits for Tailscale and tries again every 5 seconds.
 - If the server is gone and work was running, run `burst up` again. Threads and repos are on the volume.
 - To remove everything, delete the server, the image and the volume in the Hetzner console. The volume has delete protection. Switch the protection off first.

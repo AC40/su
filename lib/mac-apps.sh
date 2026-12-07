@@ -11,6 +11,7 @@ MAC_APPS=(
   "craft|Craft"
   "zed|Zed"
   "t3-code|T3 Code (Beta)"
+  "rex-app|Rex"
   "zen|Zen"
   "raycast|Raycast"
   "vorssaint|Vorssaint"

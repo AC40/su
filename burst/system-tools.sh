@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The tools that su's setup.sh installs outside /home: gh, nvim, spf (see
+# The tools that su's setup.sh installs outside /home: gh, nvim, spf, rex (see
 # lib/cli.sh). On a burst server only /home survives, because /home is the
 # volume. So these go into the image. `burst bake` runs this script as root.
 set -euo pipefail
@@ -37,4 +37,12 @@ if ! command -v spf >/dev/null; then
   bash -c "$(curl -sLo- https://superfile.dev/install.sh)" >/dev/null
 fi
 
-echo "gh $(gh --version | head -1 | cut -d' ' -f3), $(nvim --version | head -1), spf $(command -v spf)"
+# Rex: the package with the `rex` command and its systemd user units. The
+# server itself is turned on per user, on the volume (setup_rex_server in
+# lib/cli.sh). Ubuntu has an unrelated package with the same name.
+if ! rex version 2>/dev/null | grep -q '^rex '; then
+  echo "==> rex"
+  curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh >/dev/null
+fi
+
+echo "gh $(gh --version | head -1 | cut -d' ' -f3), $(nvim --version | head -1), spf $(command -v spf), $(rex version | head -1)"

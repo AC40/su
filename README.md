@@ -10,7 +10,7 @@ Works on macOS and Debian/Ubuntu. Re-running is safe: anything it replaces gets 
 
 | Step | What it does | Skip with |
 | --- | --- | --- |
-| cli | gh, zoxide, bat, nvim, t3, tailscale, spf, plus zsh, oh-my-zsh, direnv (Homebrew on macOS, apt and install scripts on Linux) | `--skip-cli` |
+| cli | gh, zoxide, bat, nvim, t3, tailscale, spf, rex, plus zsh, oh-my-zsh, direnv (Homebrew on macOS, apt and install scripts on Linux). On Linux it also turns on the Rex server, see [Rex](#rex) | `--skip-cli` |
 | apps | macOS only: the casks in `lib/mac-apps.sh`; apps already in `/Applications` are skipped | `--skip-apps` |
 | dotfiles | symlinks `config/zsh/zshrc`, `config/bash/bashrc`, `config/shell/common.sh` and `config/nvim` into `$HOME` | `--skip-dotfiles` |
 | agents | copies `agents/skills/*` to `~/.agents/skills`, symlinks each into `~/.claude/skills`, and links `agents/AGENTS.md` to `~/.agents/AGENTS.md` and `~/.claude/CLAUDE.md` | `--skip-agents` |
@@ -49,6 +49,20 @@ burst/                image build and server-side scripts for burst, see burst/R
 | `su-sync autoupdate` | Linux only. Installs a systemd user timer that runs `scripts/update.sh` 1 minute after boot and then every hour. A machine that was off catches up when it starts. `su-sync autoupdate off` removes the timer. To see the log, run `journalctl --user -u su-update`. |
 
 `al` uses `autoupdate`, because it is sometimes switched off.
+
+## Rex
+
+[Rex](https://www.superlogical.com/rex) is the terminal multiplexer (one app that holds many terminals, on many machines). The Mac and the phone run the Rex app. Each Linux machine runs a Rex server, and the apps connect to it.
+
+On a Mac, `setup.sh` installs the app. On Linux, it installs the `rex` package and turns on the Rex server of your account:
+
+- The server starts at boot and keeps running after you log out.
+- It listens on port 7297 on the Tailscale addresses of the machine. Tailscale tells Rex who calls, and only the Tailscale user who owns the machine gets in.
+- `setup.sh` prints the address, for example `http://al.<tailnet>.ts.net:7297`. Add it once in each Rex app with "Add Remote Host", or on the command line with `rex hosts add <label> <address>`.
+
+The server needs Tailscale. If Tailscale is not logged in when `setup.sh` runs, the server listens for SSH only. Run `sudo tailscale up` and then `./setup.sh` again.
+
+A change of the server settings needs a restart, and a restart ends every Rex session on that machine. So `setup.sh` restarts a running server only when it has no sessions. It also leaves a hand-made `~/.config/systemd/user/rex.service` alone and tells you how to move to the unit of the package.
 
 ## heavy
 
