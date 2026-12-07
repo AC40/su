@@ -25,13 +25,97 @@ else
 fi
 
 step "2/5 GitHub"
+# Each GitHub account gets its own SSH key on this server. One account is the
+# default for github.com. Any other account is used for the repos of one owner
+# (an org or a user), chosen by the remote URL of the repo.
+github_account() {
+  local login key err owner cfg
+  login="$(gh api user -q .login)" || { skip "could not read the account name"; return 1; }
+  key="$HOME/.ssh/id_ed25519_github_$login"
+  if [ ! -f "$key" ]; then
+    mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+    ssh-keygen -q -t ed25519 -N '' -C "burst-$login" -f "$key"
+  fi
+  err="$(mktemp)"
+  if ! gh ssh-key add "$key.pub" --title "burst" 2>"$err"; then
+    if grep -qi "already" "$err"; then
+      :
+    else
+      echo "GitHub wants one more permission, to store the SSH key of this server in the account $login."
+      gh auth refresh -h github.com -s admin:public_key && gh ssh-key add "$key.pub" --title "burst" ||
+        { skip "the key was not stored. Add $key.pub by hand at https://github.com/settings/keys"; }
+    fi
+  fi
+  rm -f "$err"
+
+  printf '%s' "Which owner's repos use $login (an org or user name, for example a company org)? Leave empty to make $login the default for all other repos: "
+  read -r owner
+  if [ -z "$owner" ]; then
+    touch "$HOME/.ssh/config" && chmod 600 "$HOME/.ssh/config"
+    # Replace an older default block from this script.
+    awk '/^# burst-login: github default$/ {skip=1} skip && /^# burst-login: end$/ {skip=0; next} !skip' "$HOME/.ssh/config" >"$HOME/.ssh/config.new"
+    cat >>"$HOME/.ssh/config.new" <<CFG
+# burst-login: github default
+Host github.com
+    User git
+    IdentityFile $key
+    IdentitiesOnly yes
+# burst-login: end
+CFG
+    mv "$HOME/.ssh/config.new" "$HOME/.ssh/config" && chmod 600 "$HOME/.ssh/config"
+    ok "$login is the default account for github.com"
+  else
+    cfg="$HOME/.gitconfig-github-$login"
+    cat >"$cfg" <<CFG
+# Repos of github.com/$owner sign in with the key of the account $login.
+# The remote stays on plain github.com, so tools such as T3 Code and gh see the real host.
+[core]
+	sshCommand = ssh -F /dev/null -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -i $key
+CFG
+    git config --global "includeIf.hasconfig:remote.*.url:git@github.com:$owner/**.path" "$cfg"
+    git config --global "includeIf.hasconfig:remote.*.url:ssh://git@github.com/$owner/**.path" "$cfg"
+    ok "repos of $owner use the account $login"
+  fi
+}
+
 if ! command -v gh >/dev/null; then
   skip "gh is not installed. The image is old: run \`burst bake\` on the Mac."
-elif gh auth status >/dev/null 2>&1; then
-  ok "already logged in"
 else
-  gh auth login --hostname github.com --git-protocol https --web
+  # The host keys of github.com, from GitHub itself. Without them the first
+  # git command of an agent stops at a yes/no question.
+  if ! grep -q '^github.com ' "$HOME/.ssh/known_hosts" 2>/dev/null; then
+    mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+    curl -fsSL https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com \(.)"' >>"$HOME/.ssh/known_hosts"
+  fi
+  if ! gh auth status >/dev/null 2>&1; then
+    gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --scopes admin:public_key --web && github_account
+  else
+    for login in $(gh auth status 2>&1 | awk '/Logged in to github.com account/ {print $7}'); do
+      if [ -f "$HOME/.ssh/id_ed25519_github_$login" ]; then
+        ok "$login is set up"
+      else
+        echo "$login is logged in, but has no SSH key on this server yet."
+        gh auth switch -h github.com -u "$login" >/dev/null 2>&1
+        github_account
+      fi
+    done
+  fi
+  while :; do
+    printf '%s' "Log in one more GitHub account, for example a work account? Be logged in to that account in the browser first. [y/N] "
+    read -r answer
+    [ "$answer" = y ] || [ "$answer" = Y ] || break
+    gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --scopes admin:public_key --web && github_account
+  done
+  gh config set git_protocol ssh --host github.com 2>/dev/null || true
   gh auth setup-git
+  if [ -z "$(git config --global user.email)" ]; then
+    printf '%s' "Name for your commits: "; read -r gname
+    printf '%s' "Email for your commits: "; read -r gmail
+    [ -n "$gname" ] && git config --global user.name "$gname"
+    [ -n "$gmail" ] && git config --global user.email "$gmail"
+  fi
+  echo "Accounts on this server (the active one is what gh and T3 use for pull requests; change it with: gh auth switch):"
+  gh auth status 2>&1 | grep -E "account|Active" | sed 's/^/  /'
 fi
 
 step "3/5 Claude Code"

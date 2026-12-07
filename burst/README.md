@@ -23,6 +23,7 @@ burst up          # 16 GB server; `burst up l` for 32 GB, `burst up xl` for 64 G
 burst status      # state, cost so far, last sessions
 burst ssh         # shell on the server
 burst keep 3      # no auto-delete for the next 3 hours
+burst apt ffmpeg  # a system package, now and in each future image
 burst down        # stop and delete the server
 ```
 
@@ -38,6 +39,25 @@ A watchdog on the server deletes the server after 30 idle minutes. The server is
 To change the 30 minutes, put `BURST_IDLE_MIN=60` into `/home/.burst/config` on the server.
 
 Do not switch the server off to save money. Hetzner bills a server that is switched off. Only a deleted server costs nothing, and `burst down` deletes it.
+
+## What stays and what does not
+
+Only `/home` is the volume. The rest of the disk belongs to the server and is deleted with it.
+
+| You do this on the server | Does it stay? |
+| --- | --- |
+| Create or change a file in your home folder: a repo, a dotfile, an SSH key, a login | Yes |
+| Install into the home folder: `npm install -g`, `pnpm add -g`, `uv tool install`, `cargo install`, a binary in `~/.local/bin` | Yes |
+| Pull a Docker image, create a Docker volume | Yes |
+| Add a service with `systemctl --user` | Yes |
+| `sudo apt install` | No. Use `burst apt <package>` on the Mac. It installs the package now and writes it into `burst/packages`, which `burst bake` puts into each new image. |
+| Change a file in `/etc`, add a system service, install to `/usr/local` | No. Put the step into `burst/bake.sh` and run `burst bake`. |
+
+## Several GitHub accounts
+
+`burst login` can log in more than one GitHub account. Each account gets its own SSH key on the server, and `burst login` stores the key in the account. One account is the default for `github.com`. For each other account you name an owner, for example a company org. Repos of that owner then use that account. The choice follows the remote URL of the repo, so `git@github.com:<owner>/...` stays a plain GitHub URL.
+
+`gh` and T3 Code use the active account for pull requests. `gh auth switch` changes it.
 
 ## First setup
 
@@ -77,6 +97,7 @@ Defaults are at the top of `scripts/burst.sh`. To change one, put it into `~/.co
 scripts/burst.sh          the burst command
 burst/bake.sh             builds the image; runs on a fresh server
 burst/system-tools.sh     gh, nvim and spf for the image (setup.sh puts them outside /home)
+burst/packages            extra apt packages for the image, written by `burst apt`
 burst/box/burst-prepare   at each boot: mounts the volume as /home
 burst/box/burst-watchdog  deletes the server when it is idle
 burst/box/burst-poweroff  stops services, unmounts the volume, deletes the server

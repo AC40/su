@@ -21,6 +21,15 @@ apt-get install -y \
 
 "$here"/system-tools.sh
 
+# Extra packages, added with `burst apt`.
+extra="$(grep -v -E '^[[:space:]]*(#|$)' "$here/packages" 2>/dev/null | tr '\n' ' ' || true)"
+if [ -n "$extra" ]; then
+  echo "==> extra packages: $extra"
+  apt-get update -y -q
+  # shellcheck disable=SC2086
+  apt-get install -y -q $extra
+fi
+
 echo "==> tailscale"
 command -v tailscale >/dev/null || curl -fsSL https://tailscale.com/install.sh | sh
 

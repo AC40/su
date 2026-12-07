@@ -9,6 +9,7 @@
 #   burst stock                 which server types Hetzner has right now
 #   burst init                  first time only: tools on the volume
 #   burst login                 first time only: Tailscale, GitHub, Claude, Codex, T3
+#   burst apt <package>...      install system packages now and in each future image
 #   burst bake                  rebuild the image
 #
 # Three parts: the image (a snapshot with the OS, no secrets), the volume
@@ -339,6 +340,29 @@ cmd_login() {
   exec ssh "${SSH_OPTS[@]}" -o BatchMode=no -t "$BURST_USER@$ip" /usr/local/lib/burst/burst-login
 }
 
+# Only /home is the volume. A package from apt lands on the server disk and is
+# gone with the server. So: install it now, and write it into burst/packages,
+# which `burst bake` installs into each new image.
+cmd_apt() {
+  need
+  [ "$#" -gt 0 ] || die "usage: burst apt <package>..."
+  local list="$REPO/burst/packages" pkg ip
+  touch "$list"
+  for pkg in "$@"; do
+    case "$pkg" in *[!a-z0-9.+:-]*) die "not a package name: $pkg" ;; esac
+    grep -qx "$pkg" "$list" || echo "$pkg" >>"$list"
+  done
+  ok "Added to burst/packages: $*"
+  ip="$(server_ip)"
+  if [ -n "$ip" ]; then
+    info "Installing on the running server"
+    rsh "$ip" "export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1; apt-get update -q -y >/dev/null && apt-get install -q -y $* >/dev/null" &&
+      ok "Installed. It is in the image after the next: burst bake"
+  else
+    warn "The server is off. The packages come with the next: burst bake"
+  fi
+}
+
 cmd_bake() {
   need
   local tmp=bake-$NAME json type ip id old
@@ -355,7 +379,7 @@ cmd_bake() {
   ip="$(hcloud server ip "$tmp")"
   wait_ssh "$ip" "${BAKE_OPTS[@]}" || die "The bake server does not answer SSH"
   ssh "${BAKE_OPTS[@]}" "root@$ip" 'cloud-init status --wait >/dev/null 2>&1 || true; mkdir -p /root/burst'
-  COPYFILE_DISABLE=1 tar --no-xattrs -C "$REPO/burst" -cf - bake.sh system-tools.sh box | ssh "${BAKE_OPTS[@]}" "root@$ip" 'tar -C /root/burst -xf -'
+  COPYFILE_DISABLE=1 tar --no-xattrs -C "$REPO/burst" -cf - bake.sh system-tools.sh packages box | ssh "${BAKE_OPTS[@]}" "root@$ip" 'tar -C /root/burst -xf -'
   if ! ssh "${BAKE_OPTS[@]}" "root@$ip" "BURST_USER='$BURST_USER' bash /root/burst/bake.sh" 2>&1 | sed 's/^/  /'; then
     die "bake.sh failed"
   fi
@@ -388,6 +412,7 @@ case "$cmd" in
   stock) cmd_stock ;;
   init) cmd_init ;;
   login) cmd_login ;;
+  apt) cmd_apt "$@" ;;
   bake) cmd_bake ;;
   help | -h | --help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command: $cmd (try: burst help)" ;;
