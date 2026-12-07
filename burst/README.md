@@ -71,7 +71,9 @@ Do these steps once. They are not needed at each boot.
 6. Run `burst init`. It installs the user tools on the volume: this repo, Node, T3 Code, Claude Code and Codex.
 7. Run `burst login` in a terminal. It walks you through Tailscale, GitHub, Claude Code, Codex and T3 Code.
 8. In the Tailscale admin page, select the machine and select "Disable key expiry". If you skip this step, the Tailscale login ends after 180 days.
-9. On the Mac, run the `t3 environment link` command that `burst login` prints. A link ends after 30 days. To renew it, run `burst login` again and answer `y` at the last step.
+9. At the last step of `burst login`, answer `y` to pair the T3 Code app. Open the printed link on the Mac. The app then shows burst as an environment, next to the other machines.
+
+A pairing and a link are different. A pairing connects the app to the server. A link lets agents on another machine start work on the server, and it ends after 30 days. `burst login` offers both.
 
 Log in to Codex on the server itself. Do not copy `~/.codex/auth.json` from another machine. Two machines that renew the same login lock each other out.
 

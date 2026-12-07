@@ -164,14 +164,24 @@ else
     t3 up --headless --lan
   fi
   name="$(tailscale status --json 2>/dev/null | jq -r '.Self.DNSName' | sed 's/\.$//')"
-  printf '%s' "Link a Mac to this server now? It makes a pairing code that is valid for 15 minutes. [y/N] "
+  # Two different connections exist. The app (desktop or phone) pairs with this
+  # server and then shows it as an environment. A link lets agents that run on
+  # another machine start work here. Most of the time you want the first.
+  printf '%s' "Pair the T3 Code app on your Mac or phone with this server now? [y/N] "
   read -r answer
   if [ "$answer" = y ] || [ "$answer" = Y ]; then
     # --tailscale publishes T3 at https://$name inside the tailnet. The mapping stays.
+    pair="$(t3 pair --tailscale --ttl 15m 2>/dev/null)"
+    echo "Valid for 15 minutes, for one device:"
+    echo "  Mac:   open '$(awk '/^App link:/ {print $3}' <<<"$pair")'"
+    echo "  Phone: open $(awk '/^Pairing URL:/ {print $3}' <<<"$pair")"
+  fi
+  printf '%s' "Also let agents on another machine start work here (a link)? [y/N] "
+  read -r answer
+  if [ "$answer" = y ] || [ "$answer" = Y ]; then
     token="$(t3 pair --tailscale --ttl 15m 2>/dev/null | awk '/^Token:/ {print $2}')"
-    echo "Run this on the Mac:"
+    echo "Run this on the other machine:"
     echo "  t3 environment link https://$name --pairing-code $token --access full-access"
-    echo "For the phone, run \`t3 pair --tailscale\` here and scan the code."
   fi
 fi
 
