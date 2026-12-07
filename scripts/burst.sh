@@ -355,7 +355,7 @@ cmd_bake() {
   ip="$(hcloud server ip "$tmp")"
   wait_ssh "$ip" "${BAKE_OPTS[@]}" || die "The bake server does not answer SSH"
   ssh "${BAKE_OPTS[@]}" "root@$ip" 'cloud-init status --wait >/dev/null 2>&1 || true; mkdir -p /root/burst'
-  COPYFILE_DISABLE=1 tar --no-xattrs -C "$REPO/burst" -cf - bake.sh box | ssh "${BAKE_OPTS[@]}" "root@$ip" 'tar -C /root/burst -xf -'
+  COPYFILE_DISABLE=1 tar --no-xattrs -C "$REPO/burst" -cf - bake.sh system-tools.sh box | ssh "${BAKE_OPTS[@]}" "root@$ip" 'tar -C /root/burst -xf -'
   if ! ssh "${BAKE_OPTS[@]}" "root@$ip" "BURST_USER='$BURST_USER' bash /root/burst/bake.sh" 2>&1 | sed 's/^/  /'; then
     die "bake.sh failed"
   fi

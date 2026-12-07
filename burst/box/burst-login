@@ -25,7 +25,9 @@ else
 fi
 
 step "2/5 GitHub"
-if gh auth status >/dev/null 2>&1; then
+if ! command -v gh >/dev/null; then
+  skip "gh is not installed. The image is old: run \`burst bake\` on the Mac."
+elif gh auth status >/dev/null 2>&1; then
   ok "already logged in"
 else
   gh auth login --hostname github.com --git-protocol https --web
@@ -56,11 +58,30 @@ step "5/5 T3 Code"
 if ! command -v t3 >/dev/null; then
   skip "t3 is not installed. Run \`burst init\` first."
 else
-  t3 up --headless
-  echo
-  echo "To link this server to the Mac, run this on the Mac:"
-  echo "  t3 environment link https://$(tailscale status --json 2>/dev/null | jq -r '.Self.DNSName' | sed 's/\.$//')"
-  echo "It asks for a pairing code. Get one here with: t3 pair"
+  mkdir -p "$HOME/.t3/userdata"
+  # A fixed port, so that the Tailscale HTTPS mapping stays right after a boot.
+  grep -q '^T3CODE_PORT=' "$HOME/.t3/service.env" 2>/dev/null || echo "T3CODE_PORT=3773" >>"$HOME/.t3/service.env"
+  # Without this, `t3 environment link` from another machine is refused.
+  settings="$HOME/.t3/userdata/settings.json"
+  [ -f "$settings" ] || echo '{}' >"$settings"
+  if [ "$(jq -r '.linkedEnvironmentsEnabled // false' "$settings")" != true ]; then
+    tmp="$(mktemp)" && jq '. + {linkedEnvironmentsEnabled: true}' "$settings" >"$tmp" && mv "$tmp" "$settings"
+  fi
+  if systemctl --user is-active -q t3code.service; then
+    ok "the T3 service is running"
+  else
+    t3 up --headless --lan
+  fi
+  name="$(tailscale status --json 2>/dev/null | jq -r '.Self.DNSName' | sed 's/\.$//')"
+  printf '%s' "Link a Mac to this server now? It makes a pairing code that is valid for 15 minutes. [y/N] "
+  read -r answer
+  if [ "$answer" = y ] || [ "$answer" = Y ]; then
+    # --tailscale publishes T3 at https://$name inside the tailnet. The mapping stays.
+    token="$(t3 pair --tailscale --ttl 15m 2>/dev/null | awk '/^Token:/ {print $2}')"
+    echo "Run this on the Mac:"
+    echo "  t3 environment link https://$name --pairing-code $token --access full-access"
+    echo "For the phone, run \`t3 pair --tailscale\` here and scan the code."
+  fi
 fi
 
 step "Done. These logins live on the volume and come back at each boot."

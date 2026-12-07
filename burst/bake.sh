@@ -19,6 +19,8 @@ apt-get install -y \
   docker.io docker-compose-v2 docker-buildx \
   bat direnv fzf ripgrep tmux htop fio python3-venv
 
+"$here"/system-tools.sh
+
 echo "==> tailscale"
 command -v tailscale >/dev/null || curl -fsSL https://tailscale.com/install.sh | sh
 
