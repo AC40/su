@@ -20,8 +20,10 @@ now="$(date +%s)"
 booted="$(cat /run/burst/booted 2>/dev/null || echo "$now")"
 type="$(cat /run/burst/type 2>/dev/null || echo unknown)"
 price="$(cat /run/burst/price 2>/dev/null || echo 0)"
-# Hetzner charges each started hour in full.
-hours=$((((now - booted) + 3599) / 3600))
+# Hetzner charges each started hour in full, counted from the creation.
+created="$(cat /run/burst/created 2>/dev/null || echo "$booted")"
+case "$created" in '' | *[!0-9]*) created="$booted" ;; esac
+hours=$((((now - created) + 3599) / 3600))
 cost="$(awk -v h="$hours" -v p="$price" 'BEGIN { printf "%.2f", h * p }')"
 token="$(cat /home/.burst/hcloud-token 2>/dev/null || true)"
 

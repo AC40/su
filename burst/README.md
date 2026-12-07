@@ -29,7 +29,9 @@ burst down        # stop and delete the server
 
 `burst up` tries the cheapest server type of the size first and takes the next one when Hetzner has no stock. `burst stock` shows what is in stock.
 
-A watchdog on the server deletes the server after 30 idle minutes. The server is idle when all of these are true:
+A watchdog on the server deletes the server when it was idle for 30 minutes and a paid hour is about to end. Hetzner charges each started hour in full, counted from the creation of the server. So the watchdog deletes only in the last 9 minutes of a paid hour. Before that, an idle server costs nothing extra, and it is still there when you come back. `burst status` shows when the delete is due.
+
+The server is idle when all of these are true:
 
 - No agent wrote to a transcript in `~/.claude/projects` or `~/.codex/sessions` for 5 minutes.
 - The load is below 0.7.
@@ -37,6 +39,8 @@ A watchdog on the server deletes the server after 30 idle minutes. The server is
 - No `burst keep` time is set.
 
 To change the 30 minutes, put `BURST_IDLE_MIN=60` into `/home/.burst/config` on the server.
+
+The same rule applies to you: `burst down` in the middle of a paid hour saves nothing. A new `burst up` starts a new paid hour.
 
 Do not switch the server off to save money. Hetzner bills a server that is switched off. Only a deleted server costs nothing, and `burst down` deletes it.
 

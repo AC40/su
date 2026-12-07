@@ -3,6 +3,11 @@
 # BURST_IDLE_MIN minutes, it deletes the server, so that a forgotten server
 # does not keep billing.
 #
+# Hetzner charges each started hour in full, counted from the creation of the
+# server. So an idle server is deleted only in the last minutes of a paid
+# hour. Until then it costs nothing extra, and it is still there when you
+# come back.
+#
 #   burst-watchdog           # the timer calls this
 #   burst-watchdog --why     # print what counts as activity right now
 set -euo pipefail
@@ -14,8 +19,17 @@ grace_min=15
 [ -f /home/.burst/config ] && . /home/.burst/config
 idle_min="${BURST_IDLE_MIN:-$idle_min}"
 
+# The delete must be over before the next hour starts. It takes up to a minute,
+# so it starts no later than `margin` seconds before the end of the hour. The
+# timer runs every 5 minutes, and the window is wider than that.
+window=540
+margin=120
+
 now="$(date +%s)"
 booted="$(cat /run/burst/booted 2>/dev/null || echo "$now")"
+# `burst up` writes the creation time. The boot is some seconds later.
+created="$(cat /run/burst/created 2>/dev/null || echo "$booted")"
+case "$created" in '' | *[!0-9]*) created="$booted" ;; esac
 reasons=""
 add() { reasons="$reasons${reasons:+, }$1"; }
 
@@ -35,12 +49,27 @@ done
 load="$(cut -d' ' -f1 /proc/loadavg)"
 awk -v l="$load" 'BEGIN { exit !(l > 0.7) }' && add "load $load"
 
+last="$(cat /run/burst/last-active 2>/dev/null || echo "$now")"
+idle=$(((now - last) / 60))
+# Seconds until the paid hour ends.
+left=$((3600 - (now - created) % 3600))
+# The end of the first paid hour in which the server is idle for long enough
+# before the window closes.
+due=$((last + idle_min * 60))
+[ "$due" -lt "$now" ] && due="$now"
+end=$((created + ((due + margin - created + 3599) / 3600) * 3600))
+
 if [ "${1:-}" = "--why" ]; then
-  last="$(cat /run/burst/last-active 2>/dev/null || echo "$now")"
   if [ -n "$reasons" ]; then
-    echo "active: $reasons"
+    echo "active: $reasons (paid hour ends in $((left / 60)) min)"
   else
-    echo "idle for $(((now - last) / 60)) of $idle_min min"
+    at=$((end - window))
+    [ "$at" -lt "$due" ] && at="$due"
+    if [ "$at" -le "$now" ]; then
+      echo "idle for $idle min. Deletes itself at the next check, within 5 min, if it stays idle"
+    else
+      echo "idle for $idle min. Deletes itself in about $(((at - now + 59) / 60)) min, at the end of a paid hour, if it stays idle"
+    fi
   fi
   exit 0
 fi
@@ -50,10 +79,11 @@ if [ -n "$reasons" ]; then
   exit 0
 fi
 
-last="$(cat /run/burst/last-active 2>/dev/null || echo "$now")"
-idle=$(((now - last) / 60))
-if [ "$idle" -ge "$idle_min" ]; then
-  echo "burst-watchdog: idle for $idle min, deleting this server"
+if [ "$idle" -lt "$idle_min" ]; then
+  echo "burst-watchdog: idle for $idle of $idle_min min"
+elif [ "$left" -gt "$window" ] || [ "$left" -lt "$margin" ]; then
+  echo "burst-watchdog: idle for $idle min, the paid hour ends in $((left / 60)) min, waiting for its last minutes"
+else
+  echo "burst-watchdog: idle for $idle min and the paid hour ends in $((left / 60)) min, deleting this server"
   exec /usr/local/lib/burst/burst-poweroff --reason "idle $idle min"
 fi
-echo "burst-watchdog: idle for $idle of $idle_min min"

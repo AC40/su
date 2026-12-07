@@ -180,7 +180,7 @@ cmd_stock() {
 
 cmd_up() {
   need
-  local size="${1:-$DEFAULT_SIZE}" json chain type price image ip t0 secs state
+  local size="${1:-$DEFAULT_SIZE}" json chain type price image ip t0 secs state created
   if [ -n "$(server_json)" ]; then
     ok "$NAME is already up"
     cmd_status
@@ -209,6 +209,9 @@ cmd_up() {
   wait_ssh "$ip" "${SSH_OPTS[@]}" || die "The server at $ip does not answer SSH. Look at: hcloud server describe $NAME"
 
   push_box "$ip"
+  # The paid hours count from this moment. The watchdog deletes an idle server
+  # only at the end of a paid hour.
+  created="$(server_json | jq -r '.created | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601')"
   # The watchdog deletes the server through the API, so it needs the token.
   # It goes over stdin, not as an argument, and lives on the volume for root only.
   printf '%s' "$HCLOUD_TOKEN" | rsh "$ip" "
@@ -216,6 +219,7 @@ cmd_up() {
     systemctl is-active -q burst-prepare || { journalctl -u burst-prepare -n 20 --no-pager; exit 1; }
     umask 077; cat >/home/.burst/hcloud-token
     echo '$type' >/run/burst/type; echo '$price' >/run/burst/price; echo '$NAME' >/etc/burst/name
+    case '$created' in '' | *[!0-9]*) ;; *) echo '$created' >/run/burst/created ;; esac
     systemctl start burst-watchdog.timer" || die "The volume did not mount. The server is up at $ip, look at it or run: burst down --force"
   rsh "$ip" 'cat /home/.burst/log/sessions.tsv 2>/dev/null' >"$STATE_DIR/burst-sessions.tsv" || true
 
