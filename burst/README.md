@@ -114,13 +114,22 @@ scripts/burst.sh          the burst command
 burst/bake.sh             builds the image; runs on a fresh server
 burst/system-tools.sh     gh, nvim, spf and rex for the image (setup.sh puts them outside /home)
 burst/packages            extra apt packages for the image, written by `burst apt`
-burst/box/burst-prepare   at each boot: mounts the volume as /home
+burst/box/burst-prepare   at each boot: mounts the volume as /home, sets up /scratch
 burst/box/burst-watchdog  deletes the server when it is idle
 burst/box/burst-poweroff  stops services, unmounts the volume, deletes the server
 burst/box/burst-login     the one-time logins
 ```
 
-`burst up` copies `burst/box` to the server at each start. A change there needs no new image. A change in `burst/bake.sh` needs `burst bake`.
+`burst up` copies `burst/box` to the server at each start. A change there needs no new image, with one exception: `burst-prepare` runs at boot, before the copy, so a change in it works only after `burst bake`. A change in `burst/bake.sh` also needs `burst bake`.
+
+## What is kept between sessions
+
+The volume (`/home`) keeps the repos, worktrees, logins, threads and the Docker named volumes, such as the Supabase database. The server's own disk is large and free, but each new server starts with an empty one. burst-prepare puts the things that come back on their own there, in `/scratch`:
+
+- Docker's images (`/var/lib/containerd`). The first `supabase start` of a session downloads them again, about 1 to 2 minutes. The old containers are removed at boot; their named volumes stay.
+- The Go build cache (`GOCACHE=/scratch/<user>/go-build`, set with `go env -w`).
+
+At each boot, burst-prepare also deletes the `.next` folders in `~/.t3/worktrees` and `~/dev`. They grow by gigabytes per checkout and rebuild on their own.
 
 ## When something goes wrong
 
