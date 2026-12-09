@@ -27,6 +27,8 @@ burst apt ffmpeg  # a system package, now and in each future image
 burst down        # stop and delete the server
 ```
 
+`burst up` brings the su repo on the volume up to date before it reports the server as ready, so the skills and the config are the newest from GitHub. After that, the hourly timer of `su-sync autoupdate` (set up by `burst init`) keeps them current.
+
 `burst up` tries the cheapest server type of the size first and takes the next one when Hetzner has no stock. `burst stock` shows what is in stock.
 
 A watchdog on the server deletes the server when it was idle for 30 minutes and a paid hour is about to end. Hetzner charges each started hour in full, counted from the creation of the server. So the watchdog deletes only in the last 9 minutes of a paid hour. Before that, an idle server costs nothing extra, and it is still there when you come back. `burst status` shows when the delete is due.

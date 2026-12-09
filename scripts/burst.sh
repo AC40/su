@@ -228,7 +228,21 @@ cmd_up() {
   state="$(rsh "$ip" 'tailscale status --json 2>/dev/null | jq -r "if .BackendState == \"Running\" then .Self.DNSName else empty end"' | sed 's/\.$//')"
   if ! rsh "$ip" "test -d /home/$BURST_USER/dev/su"; then
     warn "This volume is new. Run: burst init, then: burst login"
-  elif [ -z "$state" ]; then
+    return 0
+  fi
+  # The volume keeps the repo of the last session. Bring it and the skills up
+  # to date now, so they are current before you start. The hourly timer of
+  # `su-sync autoupdate` keeps them current after that.
+  if ssh "${SSH_OPTS[@]}" "$BURST_USER@$ip" '
+      cd ~/dev/su || exit 1
+      out="$(SU_UPDATE_WAIT=1 ./scripts/update.sh 2>&1)"; rc=$?
+      printf "%s\n" "$out" | grep -E "^repo |^removed " | sed "s/^/  /"
+      [ "$rc" = 0 ] || { printf "%s\n" "$out" | tail -n 5 >&2; exit "$rc"; }' </dev/null; then
+    ok "Skills and config are up to date"
+  else
+    warn "Could not update the su repo on $NAME. Run there: su-sync pull"
+  fi
+  if [ -z "$state" ]; then
     warn "Tailscale is not logged in. Run: burst login"
   else
     ok "Tailnet name: $state"

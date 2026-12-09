@@ -10,7 +10,12 @@ cd "$REPO"
 # The boot timer and a push from another machine can arrive together.
 if command -v flock >/dev/null 2>&1; then
   exec 9>"${XDG_RUNTIME_DIR:-/tmp}/su-update.lock"
-  flock -n 9 || { echo "another update is running"; exit 0; }
+  # `burst up` sets SU_UPDATE_WAIT: it waits for the other update, then runs.
+  if [ -n "${SU_UPDATE_WAIT:-}" ]; then
+    flock -w 300 9 || { echo "another update is still running" >&2; exit 1; }
+  else
+    flock -n 9 || { echo "another update is running"; exit 0; }
+  fi
 fi
 
 # Right after boot the network can need a moment.
