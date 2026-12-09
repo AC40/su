@@ -27,5 +27,6 @@ If nothing critical is missing, do a full send: take the work from its current s
    3. Push the updates to the PR.
    4. Wait for the checks to pass. Fix failures that your change causes.
 6. **Merge** the PR into the target branch.
+7. **Wait for the deploy.** Watch the pipeline that runs after the merge until it finishes. Confirm the merge had no conflicts and the pipeline has no errors. If the deploy fails because of your change, fix it with a follow-up PR and send that one through steps 2 to 7 too.
 
-At the end, report the PR link, what was merged, and anything you skipped or could not fix.
+At the end, report the PR link, what was merged, the deploy result, and anything you skipped or could not fix.
