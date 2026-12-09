@@ -48,8 +48,10 @@ echo "==> state on the volume"
 mkdir -p /etc/burst /usr/local/lib/burst
 echo "$BURST_USER" >/etc/burst/user
 # Tailscale and Docker keep their state on the volume: burst-prepare mounts
-# folders of the volume over these three. (Docker stores images in containerd.) Tailscale then comes back as the same
-# machine after each boot, and Docker keeps its images.
+# folders of the volume over the first two. Tailscale then comes back as the
+# same machine after each boot, and Docker keeps its named volumes. Docker's
+# images live in containerd, which burst-prepare puts on the server's own disk
+# (/scratch), so they download again on each new server.
 systemctl disable --now tailscaled docker docker.socket containerd 2>/dev/null || true
 rm -rf /var/lib/tailscale /var/lib/docker /var/lib/containerd
 mkdir -p /var/lib/tailscale /var/lib/docker /var/lib/containerd

@@ -24,13 +24,35 @@ if ! mountpoint -q /home; then
 fi
 
 install -d -m 755 /home/.burst
-install -d -m 700 /home/.burst/tailscale /home/.burst/docker /home/.burst/containerd /home/.burst/ssh
+install -d -m 700 /home/.burst/tailscale /home/.burst/docker /home/.burst/ssh
 install -d -m 755 /home/.burst/log /run/burst
 
-# Tailscale and Docker write to the volume through these mounts.
-for d in tailscale docker containerd; do
+# /scratch is on the server's own disk. That disk is large and free, but each
+# new server starts with an empty one. Only things that come back on their own
+# go there.
+fresh=0
+[ -d /scratch/containerd ] || fresh=1
+install -d -m 755 /scratch
+install -d -m 700 /scratch/containerd
+install -d -m 755 -o "$user" -g "$user" "/scratch/$user"
+
+# Tailscale and Docker (its containers and named volumes, so also the
+# Supabase database) write to the volume through these mounts.
+for d in tailscale docker; do
   mountpoint -q "/var/lib/$d" || mount --bind "/home/.burst/$d" "/var/lib/$d"
 done
+# Docker keeps its images in containerd. They download again when needed.
+mountpoint -q /var/lib/containerd || mount --bind /scratch/containerd /var/lib/containerd
+if [ -d /home/.burst/containerd ]; then
+  rm -rf /home/.burst/containerd
+  log "removed the old image store from the volume"
+fi
+# The images are gone on a new server, so the old containers can't start.
+# Remove them; their named volumes stay, and `supabase start` makes them again.
+if [ "$fresh" = 1 ] && [ -d /home/.burst/docker/containers ]; then
+  find /home/.burst/docker/containers -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+  log "removed old Docker containers"
+fi
 
 if [ ! -f /home/.burst/ssh/ssh_host_ed25519_key ]; then
   ssh-keygen -q -t ed25519 -N '' -C burst -f /home/.burst/ssh/ssh_host_ed25519_key
@@ -56,6 +78,14 @@ fi
 # Rex ties its saved sessions to the machine ID, and each new server has a new
 # ID. Without this claim file, Rex takes over the sessions of the last server.
 rm -f "$home/.local/state/rex/machine-owner"
+
+# Next.js dev caches grow by gigabytes per checkout and rebuild on their own.
+# Start each session without them, so they don't pile up on the volume.
+for root in "$home/.t3/worktrees" "$home/dev"; do
+  [ -d "$root" ] || continue
+  find "$root" -maxdepth 5 -type d \( -name node_modules -o -name .git \) -prune -o \
+    -type d -name .next -prune -print0 | xargs -0 -r rm -rf
+done
 
 date +%s >/run/burst/booted
 date +%s >/run/burst/last-active
