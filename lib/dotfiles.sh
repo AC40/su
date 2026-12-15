@@ -9,4 +9,5 @@ install_dotfiles() {
   # Commands that agents call too, so they are real files on PATH, not shell functions.
   link "$REPO/scripts/heavy.sh" "$HOME/.local/bin/heavy"
   link "$REPO/scripts/burst.sh" "$HOME/.local/bin/burst"
+  link "$REPO/scripts/wake.sh" "$HOME/.local/bin/wake"
 }

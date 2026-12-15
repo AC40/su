@@ -33,6 +33,7 @@ scripts/update.sh     pull the repo and re-apply dotfiles and skills on this mac
 scripts/pull-skills.sh  copy ~/.agents/skills on this machine back into the repo
 scripts/heavy.sh      the heavy command: a queue for tests and builds
 scripts/burst.sh      the burst command: a rented server that exists only while you use it
+scripts/wake.sh       the wake command: start al (Wake-on-LAN through bp), ubuntubook or burst
 burst/                image build and server-side scripts for burst, see burst/README.md
 ```
 

@@ -38,11 +38,11 @@ cloc-default() {
 }
 
 wake-ubuntubook() {
-  wakeonlan 10:dd:b1:b3:2c:9f
+  wake ubuntubook
 }
 
 wake-al() {
-  ssh bp wakeonlan 1c:1b:0d:9e:d8:b5
+  wake al
 }
 
 # Sync skills and config to every machine: su-sync push | pull | status | autoupdate
