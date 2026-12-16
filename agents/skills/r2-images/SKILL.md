@@ -1,12 +1,12 @@
 ---
 name: r2-images
 description: >-
-  Hosts images, audio, video and PDFs on personal Cloudflare R2 and returns
-  public URLs. Use for media that cannot be hosted where it is displayed, such
-  as client websites, pull requests, issues or chat messages, and for bulky or
-  generated media that should not be committed to a repo. Routes each project
-  to the right bucket and client folder automatically. Also use when the user
-  mentions R2, object storage, CDN URLs, or repo image bloat.
+  Hosts bulky or generated images, audio, video and PDFs on personal Cloudflare
+  R2 and references the returned public URLs in code instead of committing
+  binaries. Routes each project to the right bucket and client folder
+  automatically. Use when adding photos, screenshots, ad creatives, generated
+  assets or other large media to a repo; when the user mentions R2, object
+  storage, CDN URLs, or repo image bloat.
 ---
 
 # R2 media hosting
