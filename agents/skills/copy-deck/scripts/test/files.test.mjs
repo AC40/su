@@ -1,0 +1,132 @@
+// node --test scripts/test
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeEach, test } from "node:test";
+import { changed, find, lookup, readEdits, save } from "../lib/files.mjs";
+import { idOfMark, keyId, markMessages, markOf, withoutMarks } from "../lib/marks.mjs";
+
+const DE = {
+  Auth: { signIn: "Anmelden", again: "Anmelden", hello: "Hallo {name}, willkommen", count: "{n, plural, one {# Konto} other {# Konten}}" },
+};
+const EN = { Auth: { signIn: "Sign in", again: "Sign in", hello: "Hello {name}", count: "{n} accounts" } };
+const PAGE = `export function Page({ name }) {
+  return (
+    <main title="Start">
+      <h1>Start</h1>
+      <p>
+        Ein langer Satz, den Prettier
+        über zwei Zeilen bricht, für {name}
+      </p>
+    </main>
+  );
+}
+`;
+const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
+let project;
+const text = (file) => readFileSync(join(project.root, file), "utf8");
+
+beforeEach(() => {
+  const root = mkdtempSync(join(tmpdir(), "copydeck-"));
+  project = { root, config: { dir: "copy-decks", out: "copy-decks/out" } };
+  mkdirSync(join(root, "messages"));
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "messages/de.json"), json(DE));
+  writeFileSync(join(root, "messages/en.json"), json(EN));
+  writeFileSync(join(root, "src/Page.jsx"), PAGE);
+  const git = (...args) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
+  git("init", "-q");
+  git("add", ".");
+  git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "start", "--no-verify");
+});
+
+test("a mark reads back as its key's id and leaves the text as it was", () => {
+  const mark = markOf("Auth.signIn");
+  assert.equal(idOfMark(mark), keyId("Auth.signIn"));
+  assert.equal(withoutMarks(`Anmelden${mark}`), "Anmelden");
+  assert.equal(markMessages(DE).Auth.signIn, `Anmelden${mark}`);
+});
+
+test("a marked text is the one message of its key, in the page's language", async () => {
+  const places = await find(project, { text: "Anmelden", id: keyId("Auth.again"), lang: "de" });
+  assert.deepEqual(places, [
+    {
+      id: "m:messages/de.json#Auth.again",
+      kind: "message",
+      file: "messages/de.json",
+      key: "Auth.again",
+      value: "Anmelden",
+      also: [{ file: "messages/en.json", value: "Sign in" }],
+    },
+  ]);
+  assert.deepEqual(await lookup(project, { ids: [keyId("Auth.again")], lang: "en" }), {
+    [keyId("Auth.again")]: "Sign in",
+  });
+});
+
+test("a text without a mark is every message that reads like it, and the code", async () => {
+  const start = await find(project, { text: "Start", lang: "de" });
+  assert.deepEqual(start.map((place) => place.id), ["s:src/Page.jsx:3", "s:src/Page.jsx:4"]);
+  const signIn = await find(project, { text: " Anmelden ", lang: "de" });
+  assert.deepEqual(signIn.map((place) => place.id), [
+    "m:messages/de.json#Auth.signIn",
+    "m:messages/de.json#Auth.again",
+  ]);
+  const hello = await find(project, { text: "Hallo Ada, willkommen", lang: "de" });
+  assert.deepEqual(hello.map((place) => [place.id, place.value]), [
+    ["m:messages/de.json#Auth.hello", "Hallo {name}, willkommen"],
+  ]);
+  const wrapped = await find(project, {
+    text: "Ein langer Satz, den Prettier über zwei Zeilen bricht, für",
+  });
+  assert.deepEqual(wrapped.map((place) => place.id), ["s:src/Page.jsx:6"]);
+  assert.deepEqual(await find(project, { text: "langer Satz" }), []);
+});
+
+test("a message is saved under its key, the file keeps its shape, and it reads as changed", async () => {
+  const outcome = await save(project, {
+    was: "Anmelden",
+    value: " Einloggen ",
+    places: [{ id: "m:messages/de.json#Auth.again", seen: "Anmelden" }],
+  });
+  assert.deepEqual(outcome, { ok: true });
+  assert.equal(text("messages/de.json"), json({ Auth: { ...DE.Auth, again: "Einloggen" } }));
+  assert.deepEqual(await changed(project), [
+    {
+      file: "messages/de.json",
+      key: "Auth.again",
+      before: "Anmelden",
+      value: "Einloggen",
+      also: [{ file: "messages/en.json", value: "Sign in", changed: false }],
+    },
+  ]);
+  assert.equal((await readEdits(project))[0].value, "Einloggen");
+});
+
+test("a catalogue formatted by hand changes in the one string only", async () => {
+  const byHand = `{ "Auth": { "signIn": "Anmelden",   "again": "Anmelden" } }`;
+  writeFileSync(join(project.root, "messages/de.json"), byHand);
+  await save(project, { was: "Anmelden", value: "Weiter", places: [{ id: "m:messages/de.json#Auth.again" }] });
+  assert.equal(text("messages/de.json"), byHand.replace(`"again": "Anmelden"`, `"again": "Weiter"`));
+});
+
+test("a save is refused when the file moved on, a name is lost or a brace is open", async () => {
+  const at = (value, seen) =>
+    save(project, { was: "", value, places: [{ id: "m:messages/de.json#Auth.count", seen }] });
+  assert.equal((await at("x {n}", "stale")).ok, false);
+  assert.equal((await at("Konten", DE.Auth.count)).ok, false);
+  assert.equal((await at("{n, plural, one {# Konto other {# Konten}}", DE.Auth.count)).ok, false);
+  assert.equal(text("messages/de.json"), json(DE));
+});
+
+test("a text in the code is replaced at the chosen place only, and never with a character that ends its string", async () => {
+  assert.deepEqual(
+    await save(project, { was: "Start", value: "Übersicht", places: [{ id: "s:src/Page.jsx:4" }] }),
+    { ok: true },
+  );
+  assert.equal(text("src/Page.jsx"), PAGE.replace("<h1>Start</h1>", "<h1>Übersicht</h1>"));
+  const refused = await save(project, { was: "Start", value: 'Der "Start"', places: [{ id: "s:src/Page.jsx:3" }] });
+  assert.equal(refused.ok, false);
+});
