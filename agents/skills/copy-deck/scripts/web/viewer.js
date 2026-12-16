@@ -1,9 +1,9 @@
 // The viewer: the decks at the left, a deck's states side by side, one state
 // large with every text editable (editor.js).
-import { attachCopyEditor, refreshTexts } from "/web/editor.js";
+import { ask, attachCopyEditor, refreshTexts } from "/web/editor.js";
 
 const main = document.getElementById("main");
-let data = { project: "", decks: [], changed: [], edits: [] };
+let data = { project: "", decks: [], changed: [], edits: [], todo: [] };
 const query = new URLSearchParams(location.search);
 let deckName = query.get("deck");
 let at = query.has("state") ? Number(query.get("state")) - 1 : null;
@@ -46,14 +46,15 @@ function stateFrame(deck, state, editable) {
   new ResizeObserver(([entry]) => {
     iframe.style.transform = `scale(${Math.min(1, entry.contentRect.width / state.width)})`;
   }).observe(holder);
+  const where = { deck: deck.name, state: state.title, file: state.file, url: state.url };
   iframe.addEventListener("load", () => {
     const doc = iframe.contentDocument;
     if (!doc || doc.location.href === "about:blank") return;
     restoreState(doc);
-    frames.push({ doc, capturedAt: deck.capturedAt });
-    if (!editable) return void refreshTexts(doc, deck.capturedAt).catch(() => {});
+    frames.push({ doc, capturedAt: deck.capturedAt, where });
+    if (!editable) return void refreshTexts(doc, deck.capturedAt, where).catch(() => {});
     doc.addEventListener("keydown", onKey);
-    detach = attachCopyEditor(doc, { capturedAt: deck.capturedAt, onSaved });
+    detach = attachCopyEditor(doc, { capturedAt: deck.capturedAt, where, onSaved });
   });
   iframe.src = `/snap/${deck.name}/${state.file}`;
   return holder;
@@ -62,8 +63,8 @@ function stateFrame(deck, state, editable) {
 async function onSaved() {
   await load();
   renderSide();
-  for (const { doc, capturedAt } of frames)
-    if (doc.defaultView) void refreshTexts(doc, capturedAt).catch(() => {});
+  for (const { doc, capturedAt, where } of frames)
+    if (doc.defaultView) void refreshTexts(doc, capturedAt, where).catch(() => {});
 }
 
 function go(name, index) {
@@ -119,12 +120,47 @@ function renderSide() {
     .map((edit) =>
       h("li", {}, h("div", { className: "was" }, edit.was), h("div", {}, edit.value)),
     );
+  // What an agent still has to do in the code, each to take back.
+  const todo = (data.todo ?? []).map((entry) =>
+    h(
+      "li",
+      {},
+      h(
+        "div",
+        { className: "key" },
+        entry.here
+          ? `nur hier · ${entry.here.state}`
+          : entry.key === undefined
+            ? `${entry.file}:${entry.line}`
+            : `${entry.key} · ${entry.file}`,
+      ),
+      h("div", { className: "was" }, entry.text),
+      entry.value === undefined
+        ? h("div", { className: "muted" }, entry.here ? "wird hier entfernt" : "wird überall entfernt")
+        : h("div", {}, entry.value),
+      h(
+        "button",
+        {
+          type: "button",
+          className: "undo",
+          onclick: async () => {
+            await ask({ op: "drop", entry });
+            await onSaved();
+          },
+        },
+        "Zurücknehmen",
+      ),
+    ),
+  );
   const count = messages.length + code.length;
+  const title = [count ? `Geändert: ${count}` : "", todo.length ? `Für den Code: ${todo.length}` : ""]
+    .filter(Boolean)
+    .join(" · ");
   document
     .getElementById("changed")
     .replaceChildren(
-      h("h2", {}, count ? `Geändert: ${count}` : "Noch nichts geändert"),
-      h("ul", {}, ...messages, ...code),
+      h("h2", {}, title || "Noch nichts geändert"),
+      h("ul", {}, ...messages, ...code, ...todo),
     );
 }
 

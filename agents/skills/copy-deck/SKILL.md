@@ -5,7 +5,7 @@ description: A deck is a part of an app captured state by state as live HTML, wh
 
 # Copy decks
 
-A **deck** is one part of an app, captured as **states**: the page as it stood, as HTML without scripts. In the viewer the user sees a deck's states side by side, clicks a text and changes it there. The change goes to the message catalogue under the text's key, or to the code where the text is written. Git shows what changed.
+A **deck** is one part of an app, captured as **states**: the page as it stood, as HTML without scripts. In the viewer the user sees a deck's states side by side, clicks a text and changes it there. **Überall** changes the text itself: the message catalogue under its key, or the code where it is written, so every place that uses it changes. Git shows what changed. **Nur hier** keeps the text and asks for a change at that one place; the editor cannot make it, so it goes on a to-do list for you.
 
 `copydeck` below is `node <this skill's folder>/scripts/copydeck.mjs`, run from the project's root. It needs Playwright in the project and nothing else.
 
@@ -38,6 +38,14 @@ Drive, and leave the data as it is: a deck exists to be read.
 ## After the user edited
 
 `copydeck changed` lists the messages that differ from HEAD, each with the same key in the other languages. Write the translation for every line it marks `not changed yet`, in the tone of the new wording. A text changed in the code shows in `git diff` and has no translation.
+
+Under `To do in the code` it lists what the user asked for in `copy-decks/todo.json` (in git; the app still shows these texts):
+
+- **remove everywhere**: delete the key from every catalogue, or the text from the code, with the element that shows it and what only that element needed.
+- **remove only at** a state: find where that state's page (`url`) renders the text, from `from`, and take it out there alone.
+- **change only at** a state: give that place a key of its own with the new wording (and its translations), and leave the old key for the other places.
+
+Delete each entry once it is done; the viewer has "Zurücknehmen" for the user.
 
 ## Marks
 

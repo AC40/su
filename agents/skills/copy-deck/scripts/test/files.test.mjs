@@ -5,7 +5,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
-import { changed, find, lookup, readEdits, save } from "../lib/files.mjs";
+import { existsSync } from "node:fs";
+import { changed, drop, find, here, lookup, readEdits, readTodo, remove, save } from "../lib/files.mjs";
 import { idOfMark, keyId, markMessages, markOf, withoutMarks } from "../lib/marks.mjs";
 
 const DE = {
@@ -129,4 +130,55 @@ test("a text in the code is replaced at the chosen place only, and never with a 
   assert.equal(text("src/Page.jsx"), PAGE.replace("<h1>Start</h1>", "<h1>Übersicht</h1>"));
   const refused = await save(project, { was: "Start", value: 'Der "Start"', places: [{ id: "s:src/Page.jsx:3" }] });
   assert.equal(refused.ok, false);
+});
+
+test("a text marked to remove is listed and stays in its file until a new wording keeps it", async () => {
+  const [, again] = await find(project, { text: "Anmelden", lang: "de" });
+  const [title] = await find(project, { text: "Start", lang: "de" });
+  const before = text("messages/de.json");
+  assert.deepEqual(await remove(project, { text: "Anmelden", places: [again, title] }), { ok: true });
+  assert.equal(text("messages/de.json"), before);
+  assert.deepEqual(await readTodo(project), [
+    { file: "messages/de.json", key: "Auth.again", text: "Anmelden" },
+    { file: title.file, line: title.line, text: "Anmelden" },
+  ]);
+  const found = await find(project, { text: "Anmelden", lang: "de" });
+  assert.deepEqual(found.map((place) => !!place.removing), [false, true]);
+
+  assert.equal((await remove(project, { places: [{ id: "s:package.json:1" }] })).ok, false);
+  await save(project, { was: "Anmelden", value: "Einloggen", places: [{ id: again.id, seen: "Anmelden" }] });
+  await remove(project, { places: [title], on: false });
+  assert.deepEqual(await readTodo(project), []);
+  assert.equal(existsSync(join(project.root, "copy-decks/todo.json")), false);
+});
+
+test("a message that reads exactly like the text goes before one that only could render to it", async () => {
+  writeFileSync(
+    join(project.root, "messages/de.json"),
+    json({ A: { both: "{first} und {second}", body: "Ich lese und schreibe" } }),
+  );
+  const places = await find(project, { text: "Ich lese und schreibe", lang: "de" });
+  assert.deepEqual(places.map((place) => place.key), ["A.body"]);
+});
+
+test("a wish for one place is listed beside the others, replaced by the next one there, and taken back", async () => {
+  const where = { deck: "konto", state: "Profil", file: "01-profil.html", url: "http://localhost:3000/konto" };
+  const before = text("messages/de.json");
+  assert.deepEqual(await here(project, { text: "Anmelden", key: "Auth.signIn", here: where }), { ok: true });
+  assert.deepEqual(await here(project, { text: "Anmelden", key: "Auth.signIn", value: "Los", here: where }), { ok: true });
+  await here(project, { text: "Start", sources: ["src/Page.jsx:4"], here: { ...where, file: "02-start.html" } });
+  assert.equal(text("messages/de.json"), before);
+  const list = await readTodo(project);
+  assert.deepEqual(list.map((entry) => [entry.text, entry.value, entry.here.file]), [
+    ["Anmelden", "Los", "01-profil.html"],
+    ["Start", undefined, "02-start.html"],
+  ]);
+  assert.equal((await here(project, { text: "x", here: { ...where, file: "../x" } })).ok, false);
+  await drop(project, { entry: list[0] });
+  assert.deepEqual((await readTodo(project)).map((entry) => entry.text), ["Start"]);
+});
+
+test("a sentence that only fits a message with names to fill is offered as a template", async () => {
+  const places = await find(project, { text: "Hallo Eva, willkommen", lang: "de" });
+  assert.deepEqual(places.map((place) => [place.key, place.template]), [["Auth.hello", true]]);
 });

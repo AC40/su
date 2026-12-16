@@ -2,7 +2,7 @@
 // catalogue under its key, or a text written in the code. Every function takes
 // a project ({ root, config }), so a test runs on a folder of its own.
 import { execFile } from "node:child_process";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { flatMessages, keyId, withoutMarks } from "./marks.mjs";
@@ -163,7 +163,14 @@ function rendersTo(message) {
  * Without: every message that reads like it, and every place in the code.
  * Each place has an id that `save` takes back.
  */
-export async function find(project, { text, id, lang }) {
+export async function find(project, query) {
+  const places = await findPlaces(project, query);
+  const marked = new Set((await readTodo(project)).map(entryId));
+  for (const place of places) if (marked.has(place.id)) place.removing = true;
+  return places;
+}
+
+async function findPlaces(project, { text, id, lang }) {
   const words = squash(text);
   const all = await catalogues(project);
   const places = [];
@@ -198,10 +205,16 @@ export async function find(project, { text, id, lang }) {
     return places;
   }
 
+  // A message that reads exactly like the text, else those with names to
+  // fill that could render to it: "{a} und {b}" fits any sentence with "und".
+  const loose = [];
   for (const [file, messages] of read)
-    for (const [key, value] of messages)
-      if (squash(value) === words || rendersTo(value)?.test(words))
-        places.push({ id: `m:${file}#${key}`, kind: "message", file, key, value });
+    for (const [key, value] of messages) {
+      const place = { id: `m:${file}#${key}`, kind: "message", file, key, value };
+      if (squash(value) === words) places.push(place);
+      else if (rendersTo(value)?.test(words)) loose.push({ ...place, template: true });
+    }
+  if (!places.length) places.push(...loose);
   // One language shows on the screen: of the same key in several files, the
   // page's own, else all of them.
   const spoken = places.filter((place) => speaks(place.file, lang));
@@ -397,6 +410,104 @@ export async function save(project, { was, value: typed, places }) {
       );
   }
   await logEdit(project, { was: squash(was), value });
+  // A new wording is a text that stays.
+  await remove(project, { places, on: false });
+  return { ok: true };
+}
+
+// ---- What the user wants an agent to do ----
+
+const todoFile = (project) => join(project.root, project.config.dir, "todo.json");
+
+/** A text to remove everywhere names its place (`file` and `key` or `line`);
+ *  a wish for one place only names the captured state it was made on. */
+const entryId = (entry) =>
+  entry.here
+    ? `h:${entry.here.deck}/${entry.here.file}#${entry.key ?? entry.text}`
+    : entry.key !== undefined
+      ? `m:${entry.file}#${entry.key}`
+      : `s:${entry.file}:${entry.line}`;
+
+/** What the user asked for that the editor does not write itself: a text to
+ *  remove, or a text to change or remove at one place only. The list lives
+ *  beside the decks, in git; the app stays whole until an agent changes the
+ *  code and deletes the entry. */
+export async function readTodo(project) {
+  try {
+    return JSON.parse(await readFile(todoFile(project), "utf8"));
+  } catch {
+    return [];
+  }
+}
+
+async function writeTodo(project, list) {
+  if (!list.length) return rm(todoFile(project), { force: true });
+  await mkdir(dirname(todoFile(project)), { recursive: true });
+  await writeFile(todoFile(project), `${JSON.stringify(list, null, 2)}\n`);
+}
+
+/** Marks the chosen places (ids from `find`) as to remove everywhere, or with
+ *  `on: false` takes the mark off. `text` is what the screen showed. */
+export async function remove(project, { text = "", places, on = true }) {
+  const ids = new Set(places.map((place) => place.id));
+  const before = await readTodo(project);
+  const list = before.filter((entry) => !ids.has(entryId(entry)));
+  if (on) {
+    const [messages, sources] = [await catalogues(project), await sourceFiles(project)];
+    for (const id of ids) {
+      const message = /^m:(.+?)#(.+)$/.exec(id);
+      const code = /^s:(.+):(\d+)$/.exec(id);
+      if (message && messages.includes(message[1]))
+        list.push({ file: message[1], key: message[2], text: squash(text) });
+      else if (code && sources.includes(code[1]))
+        list.push({ file: code[1], line: Number(code[2]), text: squash(text) });
+      else return { ok: false, error: "Diese Stelle gibt es nicht mehr. Bitte neu laden." };
+    }
+  } else if (list.length === before.length) return { ok: true };
+  await writeTodo(project, list);
+  return { ok: true };
+}
+
+const short = (value, max) => typeof value === "string" && value.trim() && value.length <= max;
+
+/**
+ * A wish for one place: the text stays everywhere else, and at the place the
+ * user clicked (`here`: the deck, the state's file and title, the page) it
+ * reads `value`, or with no value it goes. `sources` are where the text may
+ * come from, for the agent. `on: false` takes the wish back.
+ */
+export async function here(project, { text, value, key, sources = [], here: where, on = true }) {
+  if (
+    !short(text, 2000) ||
+    !(value === undefined || short(value, 5000)) ||
+    !(key === undefined || short(key, 300)) ||
+    !Array.isArray(sources) ||
+    sources.length > 50 ||
+    !sources.every((source) => short(source, 400)) ||
+    !DECK_NAME.test(where?.deck ?? "") ||
+    !STATE_FILE.test(where?.file ?? "") ||
+    !short(where?.state, 300) ||
+    !(where?.url === undefined || short(where.url, 2000))
+  )
+    return { ok: false, error: "Diese Angabe passt nicht." };
+  const entry = {
+    text: squash(text),
+    ...(value === undefined ? {} : { value: withoutMarks(value).trim() }),
+    ...(key === undefined ? {} : { key }),
+    sources,
+    here: { deck: where.deck, state: where.state, file: where.file, url: where.url },
+  };
+  const list = (await readTodo(project)).filter((other) => entryId(other) !== entryId(entry));
+  if (on) list.push(entry);
+  await writeTodo(project, list);
+  return { ok: true };
+}
+
+/** Takes one entry off the list, as the list gave it. */
+export async function drop(project, { entry }) {
+  const id = entryId(entry ?? {});
+  const before = await readTodo(project);
+  await writeTodo(project, before.filter((other) => entryId(other) !== id));
   return { ok: true };
 }
 

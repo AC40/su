@@ -39,6 +39,8 @@ aside p + p { margin-top: 4px; }
 #changed .key { font: 10.5px/14px ui-monospace, monospace; color: var(--muted); overflow-wrap: anywhere; }
 #changed .was { color: var(--muted); text-decoration: line-through; }
 #changed li > div { font-size: 12px; line-height: 17px; }
+#changed .undo { margin-top: 2px; padding: 0; font-size: 12px; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
+#changed .undo:hover { color: var(--text); }
 
 main { flex: 1; min-width: 0; padding: 24px; }
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; }

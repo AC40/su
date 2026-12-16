@@ -4,7 +4,7 @@
 //
 //   copydeck.mjs capture <deck> [--url <app>] [--missing]   run <dir>/<deck>.deck.mjs, write its states
 //   copydeck.mjs serve [--port <n>]                          the viewer, where the user reads and edits
-//   copydeck.mjs changed [ref]                               messages that differ from a commit (HEAD)
+//   copydeck.mjs changed [ref]                               messages that differ from a commit (HEAD), and what is left to do in the code
 //
 //   --dir <folder>   where the decks are (default copy-decks); its config.mjs is optional
 import { createHash } from "node:crypto";
@@ -23,6 +23,10 @@ import {
   listDecks,
   lookup,
   readEdits,
+  drop,
+  here,
+  readTodo,
+  remove,
   save,
   squash,
   STATE_FILE,
@@ -307,8 +311,12 @@ async function serve(project) {
           return json(response, {
             texts: await lookup(project, body),
             edits: await readEdits(project),
+            todo: await readTodo(project),
           });
         if (body.op === "save") return json(response, await save(project, body));
+        if (body.op === "remove") return json(response, await remove(project, body));
+        if (body.op === "here") return json(response, await here(project, body));
+        if (body.op === "drop") return json(response, await drop(project, body));
         return send(response, 400, "");
       }
       if (request.method !== "GET") return send(response, 405, "");
@@ -321,6 +329,7 @@ async function serve(project) {
           decks: await listDecks(project),
           changed: await changed(project),
           edits: await readEdits(project),
+          todo: await readTodo(project),
         });
       const snap = /^\/snap\/([^/]+)\/(?:(assets)\/)?([^/]+)$/.exec(pathname);
       if (snap && DECK_NAME.test(snap[1])) {
@@ -350,13 +359,28 @@ async function serve(project) {
 
 async function printChanged(project, ref = "HEAD") {
   const messages = await changed(project, ref);
-  if (!messages.length) return console.log(`No message differs from ${ref}.`);
+  const todo = await readTodo(project);
+  if (!messages.length) console.log(`No message differs from ${ref}.`);
   for (const message of messages) {
     console.log(`${message.file}  ${message.key}`);
     console.log(`  was: ${message.before ?? "(new)"}`);
     console.log(`  now: ${message.value}`);
     for (const other of message.also)
       console.log(`  ${other.file}: ${other.value}${other.changed ? "" : "   <- not changed yet"}`);
+  }
+  if (!todo.length) return;
+  console.log(`\nTo do in the code (${project.config.dir}/todo.json):`);
+  for (const entry of todo) {
+    if (!entry.here) {
+      console.log(`remove everywhere: ${entry.key === undefined ? `${entry.file}:${entry.line}` : `${entry.file}  ${entry.key}`}`);
+      console.log(`  ${entry.text}`);
+      continue;
+    }
+    const at = `${entry.here.deck} / ${entry.here.state}${entry.here.url ? ` (${entry.here.url})` : ""}`;
+    console.log(`${entry.value === undefined ? "remove" : "change"} only at ${at}`);
+    console.log(`  ${entry.value === undefined ? "" : "was: "}${entry.text}`);
+    if (entry.value !== undefined) console.log(`  now: ${entry.value}`);
+    if (entry.sources.length) console.log(`  from: ${entry.sources.join(", ")}`);
   }
 }
 
