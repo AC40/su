@@ -157,6 +157,14 @@ function rendersTo(message) {
     : new RegExp(`^${pattern}$`);
 }
 
+/** Whether a message with names to fill renders to the text, each name
+ *  standing for a short value (a date, a name, a number): "{first} und
+ *  {second}" fits any sentence with "und", but not by filling in half of it. */
+function fills(message, words) {
+  const match = rendersTo(message)?.exec(words);
+  return !!match && match.slice(1).every((value) => value.length <= 40);
+}
+
 /**
  * Where a text on the screen comes from.
  * With a mark: the one message of that key, in the page's language.
@@ -212,7 +220,7 @@ async function findPlaces(project, { text, id, lang }) {
     for (const [key, value] of messages) {
       const place = { id: `m:${file}#${key}`, kind: "message", file, key, value };
       if (squash(value) === words) places.push(place);
-      else if (rendersTo(value)?.test(words)) loose.push({ ...place, template: true });
+      else if (fills(value, words)) loose.push({ ...place, template: true });
     }
   if (!places.length) places.push(...loose);
   // One language shows on the screen: of the same key in several files, the

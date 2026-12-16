@@ -436,7 +436,8 @@ export function attachCopyEditor(doc, { capturedAt, where, onSaved }) {
       for (const found of places) {
         const check = doc.createElement("input");
         check.type = "checkbox";
-        check.checked = !found.template;
+        // A string in the code may be a type or a value the program compares.
+        check.checked = !found.template && found.kind === "message";
         checks.push(check);
         const words = doc.createElement("span");
         words.append(placeName(found), el("code", "preview", found.kind === "message" ? found.value : found.preview));
@@ -452,7 +453,7 @@ export function attachCopyEditor(doc, { capturedAt, where, onSaved }) {
           "note",
           places[0].template
             ? "Kein Text lautet genau so. Diese Vorlagen könnten ihn bilden, wenn das Programm die Platzhalter füllt. Hake nur eine an, von der du weißt, dass sie es ist."
-            : "Derselbe Wortlaut steht unter mehreren Schlüsseln. Die abgehakten ändern sich mit, jeder überall, wo die App ihn zeigt.",
+            : "Derselbe Wortlaut steht unter mehreren Schlüsseln. Die abgehakten ändern sich mit, jeder überall, wo die App ihn zeigt. Stellen im Code hake nur an, wenn sie Text für den Bildschirm sind.",
         ),
         list,
       );

@@ -182,3 +182,14 @@ test("a sentence that only fits a message with names to fill is offered as a tem
   const places = await find(project, { text: "Hallo Eva, willkommen", lang: "de" });
   assert.deepEqual(places.map((place) => [place.key, place.template]), [["Auth.hello", true]]);
 });
+
+test("a template whose names would have to stand for half a sentence is no match", async () => {
+  writeFileSync(
+    join(project.root, "messages/de.json"),
+    json({ A: { both: "{first} und {second}", asOf: "Stand: {date}" } }),
+  );
+  const long = "Das Produkt wird recherchiert, danach wird die Position neu gelesen und bewertet. Das Dossier wird ersetzt.";
+  assert.deepEqual(await find(project, { text: long, lang: "de" }), []);
+  const asOf = await find(project, { text: "Stand: 16.12.2026, 16:11", lang: "de" });
+  assert.deepEqual(asOf.map((place) => place.key), ["A.asOf"]);
+});
