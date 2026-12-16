@@ -31,7 +31,7 @@ A **deck** is one part of an app, captured as **states**: the page as it stood, 
    `page` is Playwright's. Call `state("<title>")` wherever the page shows a text no earlier state shows.
 4. **Capture:** `copydeck capture <name> --missing`. It prints, per catalogue and namespace, how many messages the deck shows and which are missing.
 5. **The deck is whole** when every message of the part's namespaces stands in some state: each page and tab, each open menu and dialog, the empty state, each validation and error message, each toast, what another role or setting shows. Add states and capture again until `--missing` lists only messages you can name a reason for (a state that needs data you may not create, another part's key). Without marks the count goes by the words on the page and is rough: then walk the part's screens and its component files instead.
-6. **Show it:** run `copydeck serve` in the background and give the user `http://localhost:4770/?deck=<name>`, with the states you left out and why. The server answers this machine only; for another device use the project's way to share a local port.
+6. **Show it:** run `copydeck serve` in the background and give the user `http://localhost:4770/?deck=<name>`, with the states you left out and why. The server answers this machine only and restarts itself when the skill's code changes. For another device on a tailnet: `tailscale serve --bg --https=<free port> http://127.0.0.1:4770` (see `tailscale serve status` for ports in use) and give the user that `https://<machine>.<tailnet>.ts.net:<port>/?deck=<name>` address; otherwise use the project's way to share a local port.
 
 Drive, and leave the data as it is: a deck exists to be read.
 

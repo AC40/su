@@ -7,8 +7,9 @@
 //   copydeck.mjs changed [ref]                               messages that differ from a commit (HEAD), and what is left to do in the code
 //
 //   --dir <folder>   where the decks are (default copy-decks); its config.mjs is optional
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, watch } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -384,9 +385,49 @@ async function printChanged(project, ref = "HEAD") {
   }
 }
 
+/**
+ * `serve` runs the server in a child and starts a new one when the skill's own
+ * code changes (an update, a sync from another machine): a server left on old
+ * code answers the new editor with 400s. The page itself is read per request.
+ */
+function supervise() {
+  let child = null;
+  let restarting = false;
+  const start = () => {
+    child = spawn(process.execPath, process.argv.slice(1), {
+      stdio: "inherit",
+      env: { ...process.env, COPYDECK_WORKER: "1" },
+    });
+    child.on("exit", (code, signal) => {
+      if (restarting) {
+        restarting = false;
+        return start();
+      }
+      process.exit(code ?? (signal ? 1 : 0));
+    });
+  };
+  let timer;
+  watch(HERE, { recursive: true }, (_event, file) => {
+    if (!/\.mjs$/.test(file ?? "") || file.startsWith("web/")) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      console.log(`copydeck changed (${file}): restarting the server`);
+      restarting = true;
+      child?.kill();
+    }, 300);
+  });
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
+    process.on(signal, () => {
+      restarting = false;
+      child?.kill(signal);
+    });
+  start();
+}
+
 const project = await loadProject();
 const [command, first] = positional;
 if (command === "capture") await capture(project, first);
+else if (command === "serve" && !process.env.COPYDECK_WORKER) supervise();
 else if (command === "serve") await serve(project);
 else if (command === "changed") await printChanged(project, first);
 else
