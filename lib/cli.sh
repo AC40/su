@@ -34,7 +34,7 @@ install_cli_linux() {
 
   info "Installing base packages"
   sudo apt-get update -y
-  sudo apt-get install -y curl git zsh unzip rsync ca-certificates bat direnv
+  sudo apt-get install -y curl git zsh unzip rsync ca-certificates bat direnv libatomic1
 
   # Debian ships bat as `batcat`.
   if ! has bat && has batcat; then

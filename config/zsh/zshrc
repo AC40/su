@@ -8,6 +8,12 @@ plugins=(git)
 
 source "$HOME/.config/shell/common.sh"
 
+# Machine badge in front of the theme's prompt, and the machine name in the
+# terminal title (see su_machine_init in common.sh).
+PROMPT="%K{$SU_MACHINE_COLOR}%F{16}%B $SU_MACHINE %b%f%k $PROMPT"
+ZSH_THEME_TERM_TITLE_IDLE="$SU_MACHINE: %~"
+ZSH_THEME_TERM_TAB_TITLE_IDLE="$SU_MACHINE: %15<..<%~%<<"
+
 command -v direnv >/dev/null && eval "$(direnv hook zsh)"
 command -v zoxide >/dev/null && eval "$(zoxide init zsh)"
 [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"

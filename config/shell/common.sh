@@ -26,6 +26,43 @@ fi
 # Vite+ bin (https://viteplus.dev)
 [ -f "$HOME/.config/vite-plus/env" ] && . "$HOME/.config/vite-plus/env"
 
+# Machine badge: the prompt starts with the machine name on a coloured
+# background, so you can tell machines apart when you SSH around.
+# Set the name or colour by hand in ~/.config/su/machine-name and
+# ~/.config/su/machine-color (a number from the 256-colour table).
+su_machine_init() {
+  local name color
+  name="$(cat "$HOME/.config/su/machine-name" 2>/dev/null)"
+  if [ -z "$name" ]; then
+    name="$(hostname -s 2>/dev/null || uname -n)"
+    name="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')"
+    case "$name" in            # hostnames that differ from the SSH name
+      bananapi) name=bp ;;
+      aaron-dev) name=column1 ;;
+      burst*) name=burst ;;
+    esac
+  fi
+  color="$(cat "$HOME/.config/su/machine-color" 2>/dev/null)"
+  if [ -z "$color" ]; then
+    case "$name" in
+      acc) color=39 ;;          # blue
+      acp) color=141 ;;         # purple
+      al) color=214 ;;          # orange
+      bp) color=114 ;;          # green
+      hub) color=44 ;;          # teal
+      burst) color=203 ;;       # red
+      column1) color=220 ;;     # yellow
+      ubuntubook) color=213 ;;  # pink
+      *) # other machines: a colour picked from the name, always the same one
+        set -- 81 179 147 210 156 222 117 183
+        shift $(( $(printf '%s' "$name" | cksum | cut -d' ' -f1) % 8 ))
+        color=$1 ;;
+    esac
+  fi
+  export SU_MACHINE="$name" SU_MACHINE_COLOR="$color"
+}
+su_machine_init
+
 export EDITOR=nvim
 alias vim='nvim'
 
