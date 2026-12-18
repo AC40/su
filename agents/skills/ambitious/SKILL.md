@@ -1,10 +1,10 @@
 ---
-name: overnight-build
+name: ambitious
 description: Build a large, ambitious product end to end while the user is away. Full scope, no staged plan, real-run proof for every feature, a status file and wake-ups so the work survives restarts, and one final report. Only runs when explicitly invoked; the text after the command is the brief.
 disable-model-invocation: true
 ---
 
-# Overnight build
+# Ambitious
 
 This is a highly ambitious piece of work. Build all of it, and prove that it works.
 
@@ -51,7 +51,7 @@ This work takes many hours. It will outlast one context window and perhaps your 
 
 1. **Status file.** Keep `STATUS.md` in the repo root, with these sections: what is done, what is verified (and how), what is next, decisions (each with its reason), additions beyond the brief, and steps for the user. Read it first after each restart. Update it after each piece of work, not only at the end.
 2. **Commit often.** Small commits with clear messages, at least after each finished piece.
-3. **Wake-up.** Schedule a wake-up that reads the status file and continues the work. Use what your harness offers (in Claude Code: `/loop` with ScheduleWakeup, or CronCreate; elsewhere a cron or launchd job that starts the agent CLI with "read STATUS.md and continue the overnight build"). Remove it only when the status file says the build is complete.
+3. **Wake-up.** Schedule a wake-up that reads the status file and continues the work. Use what your harness offers (in Claude Code: `/loop` with ScheduleWakeup, or CronCreate; elsewhere a cron or launchd job that starts the agent CLI with "read STATUS.md and continue the ambitious build"). Remove it only when the status file says the build is complete.
 
 Do not give up on a hard part. If one way fails, find the cause and try another way. Drop a part only when you have proof that it is not possible, and put that proof in the status file and the report.
 
