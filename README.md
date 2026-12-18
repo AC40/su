@@ -34,6 +34,7 @@ scripts/pull-skills.sh  copy ~/.agents/skills on this machine back into the repo
 scripts/heavy.sh      the heavy command: a queue for tests and builds
 scripts/burst.sh      the burst command: a rented server that exists only while you use it
 scripts/wake.sh       the wake command: start al (Wake-on-LAN through bp), ubuntubook or burst
+scripts/rzed.sh       the rzed command: open a folder of this machine in Zed on acc
 burst/                image build and server-side scripts for burst, see burst/README.md
 ```
 
@@ -69,7 +70,13 @@ A change of the server settings needs a restart, and a restart ends every Rex se
 
 Each agent uses little memory, because the model runs in the cloud. Tests, builds and browsers use a lot. `heavy <command>` runs the command in one of a few slots and waits when all slots are busy. Many agents can then work on one machine while only a few heavy commands run at once.
 
-A machine gets 1 slot per 12 GB of RAM. To change that, put a number into `~/.config/su/heavy-slots`. `heavy --status` shows the slots. `agents/AGENTS.md` tells agents to use it.
+A machine gets 1 slot per 2 cores, but no more than 1 slot per 6 GB of RAM. Slot 1 is always open. A further slot opens only while at least 6 GB of memory is free (`SU_HEAVY_MIN_FREE_GB`) and the load is below the number of cores. To change the number of slots, put a number into `~/.config/su/heavy-slots`. A change also applies to commands that already wait.
+
+Each command gets a time limit of 30 minutes, so a hung browser cannot hold a slot for hours. A command that needs longer sets `SU_HEAVY_TIMEOUT=2h`, or `0` for no limit. When the limit stops a command, the exit code is 124.
+
+Some commands do not wait in the normal slots. Commands that run on another machine (`ssh`, `scp`, `rsync`, `remote.sh`, `burst`), `sleep`, and `--help` or `--version` run at once, without a slot. Small commands get one of 2 quick slots (`SU_HEAVY_QUICK_SLOTS`). These are `prettier`, and `eslint`, `vitest`, `tsc`, `go test`, `go build` or `go vet` with named files or packages (not `./...`). Quick slots ignore the load and check only the memory, so a formatter does not wait behind a long browser run. When the quick slots are busy, a small command takes a normal slot. `heavy --classify <command>` shows which group a command is in.
+
+`heavy --status` shows the slots, the free memory and the load. `agents/AGENTS.md` tells agents to use it.
 
 ## burst
 
