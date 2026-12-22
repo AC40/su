@@ -7,9 +7,12 @@
 #   SU_HEAVY_TIMEOUT=2h heavy …   # longer time limit (default 30m, 0 = none)
 #   SU_HEAVY_SLOTS=6 heavy …      # more slots (default: cores/2, max 1 per 6 GB)
 #
-# Slot 1 is always open. A further slot opens only while the machine has
-# memory and CPU to spare. The exit code is the exit code of the command;
-# 124 means the time limit stopped it.
+# Slot 1 is always open, and slot 2 while there is enough free memory. A
+# further slot opens only while the CPU also has room (busy below
+# SU_HEAVY_MAX_CPU percent, default 80). The command that has waited longest
+# goes first. A heavy inside a heavy runs at once: it already has a slot. The
+# exit code is the exit code of the command; 124 means the time limit stopped
+# it.
 #
 # Commands that run on another machine (ssh, scp, rsync, remote.sh, burst) and
 # help output run at once, without a slot. Small commands (prettier, and
@@ -48,11 +51,25 @@ mem_free_mb() {
   esac
 }
 
-load1() {
-  case "$os" in
-    Darwin) sysctl -n vm.loadavg | awk '{print $2}' ;;
-    *) cut -d' ' -f1 /proc/loadavg ;;
-  esac
+# How busy the CPU is now, in percent, in cpu_busy (empty: not known yet).
+# The load average is no use here: it stays high for minutes after a burst.
+# Linux: measured between calls, over 3 seconds or more. macOS: 1 second.
+cpu_busy=""
+cpu_at=""
+cpu_total=0
+cpu_idle=0
+sample_cpu() {
+  if [ "$os" = Darwin ]; then
+    cpu_busy="$(iostat -n 0 -c 2 -w 1 | awk 'END { print 100 - $3 }')"
+    return
+  fi
+  [ -n "$cpu_at" ] && [ $((SECONDS - cpu_at)) -lt "${1:-3}" ] && return
+  local total idle
+  read -r total idle < <(awk '/^cpu / { print $2+$3+$4+$5+$6+$7+$8+$9, $5+$6 }' /proc/stat)
+  if [ -n "$cpu_at" ] && [ "$total" -gt "$cpu_total" ]; then
+    cpu_busy=$((100 - 100 * (idle - cpu_idle) / (total - cpu_total)))
+  fi
+  cpu_at=$SECONDS cpu_total=$total cpu_idle=$idle
 }
 
 # The slot count. Read again on each wait, so a change applies to jobs
@@ -80,19 +97,24 @@ mem_reason() {
   return 0
 }
 
-# Empty when the machine can take one more job, else the reason it cannot.
-busy_reason() {
-  local load c reason
-  reason="$(mem_reason)"
-  if [ -n "$reason" ]; then
-    echo "$reason"
-    return
+max_cpu="${SU_HEAVY_MAX_CPU:-80}"
+always_open=2
+# A new job needs some seconds to show its CPU and memory use, so the slots
+# after the first two open one at a time, this many seconds apart.
+settle=10
+
+# Empty when the CPU has room for one more job, else the reason it has not.
+cpu_reason() {
+  local last
+  if [ -z "$cpu_busy" ]; then
+    echo "measuring the CPU"
+  elif [ "$cpu_busy" -ge "$max_cpu" ]; then
+    echo "CPU $cpu_busy% busy"
+  else
+    last="$(cat "$dir/last-start" 2>/dev/null || true)"
+    [ $(($(date +%s) - ${last:-0})) -lt "$settle" ] && echo "a job has just started"
   fi
-  load="$(load1)"
-  c="$(cores)"
-  if awk -v l="$load" -v c="$c" 'BEGIN { exit !(l >= c) }'; then
-    echo "load $load on $c cores"
-  fi
+  return 0
 }
 
 # classify CMD…: prints "remote", "quick" or "heavy".
@@ -154,6 +176,49 @@ else
   exec "$@"
 fi
 
+# The queue: one ticket file per waiting command, named by start time and pid,
+# so that the first name is the one that has waited longest.
+queue="$dir/queue"
+mkdir -p "$queue"
+
+# Remove the tickets of commands that are gone. A waiting command touches its
+# ticket each second; one that stopped doing so (suspended, or its pid now
+# belongs to another process) loses its place until it runs again.
+clean_queue() {
+  local t
+  find "$queue" -type f -mmin +1 -exec rm -f {} + 2>/dev/null || true
+  for t in "$queue"/*; do
+    [ -f "$t" ] || continue
+    kill -0 "$((10#${t##*.}))" 2>/dev/null || rm -f "$t"
+  done
+}
+
+first_in_queue() {
+  local t
+  clean_queue
+  for t in "$queue"/*; do
+    [ -f "$t" ] || continue
+    [ "$t" = "$ticket" ]
+    return
+  done
+}
+
+# True when a parent process already runs in a slot. Waiting for a second slot
+# could then block both for ever.
+in_slot() {
+  local p=$$ f holders=" "
+  for f in "$dir"/slot-*.who "$dir"/quick-*.who; do
+    [ -f "$f" ] || continue
+    try_lock "${f%.who}" true 2>/dev/null && continue
+    holders="$holders$(awk '{print $2; exit}' "$f") "
+  done
+  while [ "${p:-0}" -gt 1 ]; do
+    case "$holders" in *" $p "*) return 0 ;; esac
+    p="$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')" || return 1
+  done
+  return 1
+}
+
 show_slot() {
   if try_lock "$dir/$1" true 2>/dev/null; then
     echo "$1: free"
@@ -164,12 +229,26 @@ show_slot() {
 
 if [ "${1:-}" = "--status" ]; then
   slots="$(slot_count)"
-  reason="$(busy_reason)"
-  echo "$slots slots + $quick_count quick, $(($(mem_free_mb) / 1024)) GB memory free, load $(load1) on $(cores) cores${reason:+ (no new slot opens: $reason)}"
+  sample_cpu
+  [ "$os" = Darwin ] || { sleep 1; sample_cpu 0; }
+  reason="$(mem_reason)"
+  open=1
+  if [ -z "$reason" ]; then
+    open=$always_open
+    reason="$(cpu_reason)"
+    [ -z "$reason" ] && open=$slots
+  fi
+  [ "$open" -gt "$slots" ] && open=$slots
+  echo "$slots slots + $quick_count quick, $(($(mem_free_mb) / 1024)) GB memory free, CPU ${cpu_busy:-?}% busy on $(cores) cores"
+  [ "$open" -lt "$slots" ] && echo "only slots 1-$open can start a job now: $reason"
   i=1
   while [ "$i" -le "$slots" ]; do show_slot "slot-$i"; i=$((i + 1)); done
   i=1
   while [ "$i" -le "$quick_count" ]; do show_slot "quick-$i"; i=$((i + 1)); done
+  clean_queue
+  for t in "$queue"/*; do
+    [ -f "$t" ] && echo "waiting: $(cat "$t" 2>/dev/null || true)"
+  done
   exit 0
 fi
 
@@ -195,19 +274,24 @@ cmdline="$*"
 cmd0="$1"
 kind="$(classify "$@")"
 [ "$kind" = remote ] && exec "${run[@]}"
+in_slot && exec "$@"
 
 # A command that itself exits 75 looks like a taken slot. The marker file
 # tells the two apart: it exists only when the command started.
 marker="$dir/started.$$"
-trap 'rm -f "$marker"' EXIT
+ticket="$queue/$(date +%s).$(printf '%010d' $$)"
+trap 'rm -f "$marker" "$ticket"' EXIT
+echo "pid $$ since $(date +%H:%M:%S) in $PWD: $cmdline" >"$ticket"
 
 # attempt SLOT: run the command in SLOT and exit with its code. Returns
 # only when SLOT is taken.
 attempt() {
-  local rc=0
+  local rc=0 started="$dir/last-start"
+  case "$1" in quick-*) started=/dev/null ;; esac
   try_lock "$dir/$1" sh -c '
-    : >"$1"; echo "pid $$ since $(date +%H:%M:%S) in $PWD: $3" >"$2"; shift 3; exec "$@"
-  ' sh "$marker" "$dir/$1.who" "$cmdline" "${run[@]}" || rc=$?
+    : >"$1"; echo "pid $$ since $(date +%H:%M:%S) in $PWD: $3" >"$2"
+    date +%s >"$4"; rm -f "$5"; shift 5; exec "$@"
+  ' sh "$marker" "$dir/$1.who" "$cmdline" "$started" "$ticket" "${run[@]}" || rc=$?
   if [ -e "$marker" ]; then
     if [ "$rc" -eq 124 ] && [ "${run[0]}" != "$cmd0" ]; then
       echo "heavy: stopped after $limit. If the command needs longer, run it again with SU_HEAVY_TIMEOUT=2h (or 0 for no limit)." >&2
@@ -219,25 +303,33 @@ attempt() {
 
 told=0
 while :; do
+  touch "$ticket"
+  [ -s "$ticket" ] || echo "pid $$ in $PWD: $cmdline" >"$ticket"
   slots="$(slot_count)"
-  reason="$(busy_reason)"
-  if [ "$kind" = quick ] && [ -z "$(mem_reason)" ]; then
+  reason="$(mem_reason)"
+  if [ "$kind" = quick ] && [ -z "$reason" ]; then
     i=1
     while [ "$i" -le "$quick_count" ]; do attempt "quick-$i"; i=$((i + 1)); done
   fi
-  i=1
-  while [ "$i" -le "$slots" ]; do
+  if first_in_queue; then
     # Slot 1 always opens, so that one job runs even on a full machine.
-    [ "$i" -gt 1 ] && [ -n "$reason" ] && break
-    attempt "slot-$i"
-    i=$((i + 1))
-  done
+    attempt slot-1
+    i=2
+    while [ "$i" -le "$slots" ] && [ -z "$reason" ]; do
+      if [ "$i" -gt "$always_open" ]; then
+        [ "$i" -eq $((always_open + 1)) ] && sample_cpu
+        reason="$(cpu_reason)"
+        [ -n "$reason" ] && break
+      fi
+      attempt "slot-$i"
+      i=$((i + 1))
+    done
+    : "${reason:=all $slots slots busy}"
+  else
+    reason="older commands go first"
+  fi
   if [ "$told" = 0 ]; then
-    if [ -n "$reason" ]; then
-      echo "heavy: no free slot ($reason), waiting: $cmdline" >&2
-    else
-      echo "heavy: all $slots slot(s) busy, waiting: $cmdline" >&2
-    fi
+    echo "heavy: no free slot ($reason), waiting: $cmdline" >&2
     told=1
   fi
   sleep 1
