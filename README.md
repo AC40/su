@@ -34,6 +34,7 @@ scripts/pull-skills.sh  copy ~/.agents/skills on this machine back into the repo
 scripts/heavy.sh      the heavy command: a queue for tests and builds
 scripts/burst.sh      the burst command: a rented server that exists only while you use it
 scripts/wake.sh       the wake command: start al (Wake-on-LAN through bp), ubuntubook or burst
+scripts/grant.sh      the grant command: SSH access between two machines for a limited time
 scripts/rzed.sh       the rzed command: open a folder of this machine in Zed on acc
 burst/                image build and server-side scripts for burst, see burst/README.md
 ```
@@ -81,6 +82,27 @@ Some commands do not wait in the normal slots. Commands that run on another mach
 ## burst
 
 `burst up` rents a Hetzner server by the hour, and `burst down` deletes it. Logins, repos and T3 threads are on a volume that stays, so no login is needed after the first setup. See [burst/README.md](burst/README.md).
+
+## grant
+
+`grant` lets one machine SSH into another for a limited time. Run it on a machine that can SSH into both, normally the MacBook.
+
+```sh
+grant aaron@hub acc 24h        # hub can now run `ssh acc.grant`, for 24 hours
+grant list                     # open grants and the time that is left
+grant revoke aaron@hub acc     # end it early
+grant request acc 3d "why"     # on hub: print (and push) the command to approve
+```
+
+A grant is one line in `~/.ssh/authorized_keys` on the target. It holds the public key of the other machine, the Tailscale IP that it must come from, and an expiry time. The SSH server on the target checks all three at each login, so access ends on time even when nothing cleans up. The next `grant` or `grant revoke` for that target removes expired lines.
+
+The other machine gets its own key for this in `~/.ssh/su-grant/`, and a host entry `<target>.grant`. Its other keys and host entries do not change.
+
+- The end time stops new logins only. A session that is already open keeps running.
+- During a grant, the other machine has the full rights of your account. It could add a permanent key for itself, so grant access only to machines that you trust.
+- `grant` adds access, it does not take any away. A permanent key in `authorized_keys`, or a password login, still works next to it.
+- A target with Tailscale SSH turned on is refused. There, the tailnet policy decides who gets in, and `authorized_keys` is not read.
+- `grant request` cannot approve anything. It sends a push only on machines that have `notify-me`.
 
 ## Notes
 

@@ -10,4 +10,5 @@ install_dotfiles() {
   link "$REPO/scripts/heavy.sh" "$HOME/.local/bin/heavy"
   link "$REPO/scripts/burst.sh" "$HOME/.local/bin/burst"
   link "$REPO/scripts/wake.sh" "$HOME/.local/bin/wake"
+  link "$REPO/scripts/grant.sh" "$HOME/.local/bin/grant"
 }
