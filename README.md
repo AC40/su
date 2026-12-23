@@ -13,7 +13,7 @@ Works on macOS and Debian/Ubuntu. Re-running is safe: anything it replaces gets 
 | cli | gh, zoxide, bat, nvim, t3, tailscale, spf, rex, plus zsh, oh-my-zsh, direnv (Homebrew on macOS, apt and install scripts on Linux). On Linux it also turns on the Rex server, see [Rex](#rex) | `--skip-cli` |
 | apps | macOS only: the casks in `lib/mac-apps.sh`; apps already in `/Applications` are skipped | `--skip-apps` |
 | dotfiles | symlinks `config/zsh/zshrc`, `config/bash/bashrc`, `config/shell/common.sh` and `config/nvim` into `$HOME` | `--skip-dotfiles` |
-| agents | copies `agents/skills/*` to `~/.agents/skills`, symlinks each into `~/.claude/skills`, and links `agents/AGENTS.md` to `~/.agents/AGENTS.md` and `~/.claude/CLAUDE.md` | `--skip-agents` |
+| agents | copies `agents/skills/*` to `~/.agents/skills`, symlinks each into `~/.claude/skills`, and links `agents/AGENTS.md` to `~/.agents/AGENTS.md`, `~/.claude/CLAUDE.md` and `~/.gemini/GEMINI.md` (Gemini CLI reads skills from `~/.agents/skills` itself) | `--skip-agents` |
 | impeccable | installs the [Impeccable](https://impeccable.style) design skill and its design-check hooks for Claude Code and Codex, at the user level, with `npx impeccable install`. Needs Node.js. Skipped when the version in `lib/impeccable.sh` is already installed | `--skip-impeccable` |
 
 ## Layout

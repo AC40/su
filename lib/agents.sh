@@ -2,7 +2,8 @@
 #
 # Skills are copied into ~/.agents/skills (files the skill created locally,
 # like r2-images/.env, are left alone), and ~/.claude/skills/<name> symlinks
-# to the ~/.agents copy.
+# to the ~/.agents copy. Gemini CLI reads ~/.agents/skills itself, so it
+# needs no links of its own.
 
 install_agents() {
   info "Installing agent skills"
@@ -24,4 +25,5 @@ install_agents() {
   info "Linking AGENTS.md"
   link "$REPO/agents/AGENTS.md" "$HOME/.agents/AGENTS.md"
   link "$REPO/agents/AGENTS.md" "$HOME/.claude/CLAUDE.md"
+  link "$REPO/agents/AGENTS.md" "$HOME/.gemini/GEMINI.md"
 }
